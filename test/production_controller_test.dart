@@ -565,7 +565,16 @@ void main() {
       expect(saved.single.count, 10);
       expect(controller.kneadedKg, 500);
       expect(controller.kneadedSacks, 10);
-      expect((await stockRepo.lines(day.id)).firstWhere((l) => l.item == StockItem.flour).used, 500);
+
+      // صف الدقيق يُنشأ عند فتح شاشة المخزون، ومنه يُقرأ المعجون المخصوم.
+      await stockRepo.ensureDay(day);
+      Future<double> flourUsed() async => (await stockRepo.lines(day.id))
+          .firstWhere((line) => line.item == StockItem.flour)
+          .used;
+      expect(await flourUsed(), 500);
+
+      await controller.setSackCount(8);
+      expect(await flourUsed(), 400);
     });
 
     test('تعبئة جوال أكبر من العدد يرفع عدد العجنات المحفوظ', () async {

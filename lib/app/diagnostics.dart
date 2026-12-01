@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 
 /// رقم النسخة المعروض على شاشة البداية في نسخ التجربة (debug) فقط.
 /// يطابق `version:` في pubspec.yaml (يفحص ذلك test/diagnostics_test.dart).
-const String appBuildLabel = '0.7.1+9';
+const String appBuildLabel = '0.7.2+10';
 
 /// أقصى مدة لكل مرحلة من مراحل التحميل قبل أن نعتبرها معلّقة.
 const Duration defaultStageTimeout = Duration(seconds: 20);
