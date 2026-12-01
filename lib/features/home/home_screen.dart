@@ -16,7 +16,7 @@ import '../stock/stock_screen.dart';
 import 'app_shell.dart';
 
 /// الشاشة الرئيسية: شريط تنقل سفلي بخمسة أقسام (الإنتاج، التوزيع، المصروفات،
-/// المخزون، الحساب)، لكل قسم لونه. الإعدادات وقفل التطبيق في قائمة ⋮ بالترويسة.
+/// الحساب، المخزون)، لكل قسم لونه. الإعدادات وقفل التطبيق في قائمة ⋮ بالترويسة.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.controller});
 
@@ -54,18 +54,18 @@ class _HomeScreenState extends State<HomeScreen> {
       create: _createExpenses,
     ),
     ShellTab(
-      label: 'المخزون',
-      icon: Icons.inventory_2_outlined,
-      selectedIcon: Icons.inventory_2,
-      accent: stockAccent,
-      create: _createStock,
-    ),
-    ShellTab(
       label: 'الحساب',
       icon: Icons.account_balance_wallet_outlined,
       selectedIcon: Icons.account_balance_wallet,
       accent: accountAccent,
       create: _createAccounts,
+    ),
+    ShellTab(
+      label: 'المخزون',
+      icon: Icons.inventory_2_outlined,
+      selectedIcon: Icons.inventory_2,
+      accent: stockAccent,
+      create: _createStock,
     ),
   ];
 
@@ -144,6 +144,7 @@ class _HomeScreenState extends State<HomeScreen> {
       distribution: widget.controller.distribution,
       expenses: widget.controller.expenses,
       remittances: widget.controller.remittances,
+      accounts: widget.controller.accounts,
     );
     return ShellPage(
       widget: AccountsScreen(

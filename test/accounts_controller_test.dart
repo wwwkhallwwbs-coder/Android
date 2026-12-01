@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:makhbazak/data/account_repository.dart';
 import 'package:makhbazak/data/app_database.dart';
 import 'package:makhbazak/data/day_repository.dart';
 import 'package:makhbazak/data/device_repository.dart';
@@ -79,6 +80,11 @@ void main() {
         bakeryId: device.bakeryId!,
         deviceId: device.id,
       ),
+      accounts: AccountRepository(
+        db,
+        bakeryId: device.bakeryId!,
+        deviceId: device.id,
+      ),
       clock: () => today,
     );
   });
@@ -93,17 +99,23 @@ void main() {
     await settings.set(SettingKeys.distributionPrice, 90);
   }
 
-  /// يوم اليوم بأرقام التصميم.
-  Future<DayRecord> seedDesignDay() async {
+  /// يوم [date] بأرقام التصميم (اليوم الافتراضي 2026-11-24). [personal] مصروف
+  /// شخصي للوكيل اختياري.
+  Future<DayRecord> seedDesignDay({String date = '2026-11-24', int personal = 0}) async {
     await setPrices();
-    final day = await days.getOrCreate('2026-11-24');
+    final day = await days.getOrCreate(date);
     for (var i = 0; i < _specSacks.length; i++) {
       await days.setSack(day.id, i + 1, _specSacks[i]);
     }
-    final person = await distribution.addDistributor('أحمد');
+    final known = await distribution.distributors();
+    final person =
+        known.isNotEmpty ? known.first : await distribution.addDistributor('أحمد');
     await distribution.setLoaves(day.id, person.id, 730);
     await expenses.add(day.id, ExpenseKind.fixed, 'إيجار', 220000);
     await expenses.add(day.id, ExpenseKind.variable, 'كهرباء', 25000);
+    if (personal > 0) {
+      await expenses.add(day.id, ExpenseKind.personal, 'غداء', personal);
+    }
     return day;
   }
 
@@ -288,6 +300,215 @@ void main() {
       expect(controller.error, lockedDayMessage);
       expect(controller.remittance!.amount, 500000);
       expect(controller.bankaji!.diff, 86000);
+    });
+  });
+
+  group('حساب الوكيل', () {
+    test('أرقام التصميم: 586,000 + 65,700 + 0 − 7,000 = 644,700', () async {
+      await seedDesignDay(personal: 7000);
+      await controller.load();
+
+      final account = controller.dayAccount!;
+      expect(account.bankajiRequired, 586000);
+      expect(account.distributionTotal, 65700);
+      expect(account.agentCarryIn, 0);
+      expect(account.agentPersonalExpenses, 7000);
+      expect(account.agentRequired, 644700);
+      expect(account.agentRemitted, 0);
+      expect(account.agentCarryOut, 644700);
+    });
+
+    test('المصروفات الشخصية تنقص المطلوب من الوكيل فقط', () async {
+      await seedDesignDay(personal: 7000);
+      await controller.load();
+
+      expect(controller.bankaji!.required, 586000);
+      expect(controller.dayAccount!.agentRequired, 586000 + 65700 - 7000);
+    });
+
+    test('توريدة الوكيل 600,000: يبقى 44,700 للمرحَّل ولا تمس توريدة البنكجي', () async {
+      await seedDesignDay(personal: 7000);
+      await controller.load();
+      await controller.saveRemittance(
+        RemittanceRole.agent,
+        amount: 600000,
+        method: RemittanceMethod.cash,
+      );
+
+      expect(controller.error, isNull);
+      expect(controller.justSaved, isTrue);
+      expect(controller.agentRemittance!.amount, 600000);
+      expect(controller.remittance, isNull);
+      expect(controller.dayAccount!.agentRemitted, 600000);
+      expect(controller.dayAccount!.agentCarryOut, 44700);
+    });
+
+    test('توريدة زائدة: المرحَّل سالب (يُخصم من الغد)', () async {
+      await seedDesignDay(personal: 7000);
+      await controller.load();
+      await controller.saveRemittance(
+        RemittanceRole.agent,
+        amount: 650000,
+        method: RemittanceMethod.cash,
+      );
+
+      expect(controller.dayAccount!.agentCarryOut, -5300);
+    });
+
+    test('توريدة الوكيل بنقد وبنك: التحويل البنكي يلزمه رقم العملية', () async {
+      await seedDesignDay();
+      await controller.load();
+      await controller.saveRemittance(
+        RemittanceRole.agent,
+        amount: 1000,
+        method: RemittanceMethod.bank,
+      );
+      expect(controller.error, contains('رقم عملية'));
+      expect(controller.agentRemittance, isNull);
+    });
+  });
+
+  group('المرحَّل من أمس', () {
+    test('يوم مفتوح سابق: يُحسب مرحَّله مباشرة ويدخل في حساب اليوم التالي', () async {
+      await seedDesignDay(date: '2026-11-23', personal: 7000);
+      await seedDesignDay();
+      await controller.load('2026-11-23');
+      await controller.saveRemittance(
+        RemittanceRole.agent,
+        amount: 600000,
+        method: RemittanceMethod.cash,
+      );
+      await controller.load('2026-11-24');
+
+      expect(controller.dayAccount!.agentCarryIn, 44700);
+      expect(controller.dayAccount!.agentRequired, 586000 + 65700 + 44700);
+    });
+
+    test('بعد قفل اليوم السابق: المرحَّل من لقطته المحفوظة', () async {
+      await seedDesignDay(date: '2026-11-23', personal: 7000);
+      await controller.load('2026-11-23');
+      await controller.saveRemittance(
+        RemittanceRole.agent,
+        amount: 600000,
+        method: RemittanceMethod.cash,
+      );
+      await controller.closeDay();
+      expect(controller.error, isNull);
+
+      await controller.goToNext();
+      await controller.openDay();
+
+      expect(controller.date, '2026-11-24');
+      expect(controller.dayAccount!.agentCarryIn, 44700);
+      expect(controller.dayAccount!.agentRequired, 44700);
+    });
+
+    test('أول يوم للوكيل: لا مرحَّل', () async {
+      await seedDesignDay(date: '2026-11-23');
+      await controller.load('2026-11-23');
+
+      expect(controller.dayAccount!.agentCarryIn, 0);
+    });
+  });
+
+  group('حفظ حساب اليوم (القفل)', () {
+    test('يحفظ اللقطة ويقفل اليوم', () async {
+      await seedDesignDay(personal: 7000);
+      await controller.load();
+      await controller.saveRemittance(
+        RemittanceRole.bankaji,
+        amount: 586000,
+        method: RemittanceMethod.cash,
+      );
+      await controller.saveRemittance(
+        RemittanceRole.agent,
+        amount: 600000,
+        method: RemittanceMethod.cash,
+      );
+      await controller.closeDay();
+
+      expect(controller.error, isNull);
+      expect(controller.justClosed, isTrue);
+      expect(controller.isLocked, isTrue);
+      final rows = await db.query('day_accounts');
+      expect(rows, hasLength(1));
+      expect(rows.single['agent_required'], 644700);
+      expect(rows.single['agent_remitted'], 600000);
+      expect(rows.single['agent_carry_out'], 44700);
+      expect(rows.single['agent_personal_expenses'], 7000);
+      expect(rows.single['bankaji_required'], 586000);
+      expect(rows.single['bankaji_diff'], 0);
+      expect(rows.single['total_loaves'], 9040);
+      expect(rows.single['distributed_loaves'], 730);
+    });
+
+    test('بعد القفل: لا توريدة جديدة ولا قفل ثانٍ', () async {
+      await seedDesignDay();
+      await controller.load();
+      await controller.closeDay();
+      expect(controller.isLocked, isTrue);
+
+      await controller.saveRemittance(
+        RemittanceRole.agent,
+        amount: 5,
+        method: RemittanceMethod.cash,
+      );
+      expect(controller.error, lockedDayMessage);
+
+      await controller.closeDay();
+      expect(controller.error, lockedDayMessage);
+      expect(controller.justClosed, isFalse);
+      expect(await db.query('day_accounts'), hasLength(1));
+    });
+
+    test('لا يُقفل يوم وقبله يوم مفتوح', () async {
+      await seedDesignDay(date: '2026-11-23');
+      await seedDesignDay();
+      await controller.load('2026-11-24');
+      await controller.closeDay();
+
+      expect(controller.error, contains('اقفل اليوم 2026-11-23 أولاً'));
+      expect(controller.isLocked, isFalse);
+      expect(controller.justClosed, isFalse);
+      expect(await db.query('day_accounts'), isEmpty);
+    });
+
+    test('قبل فتح اليوم: افتح اليوم أولاً', () async {
+      await controller.load();
+      await controller.closeDay();
+
+      expect(controller.error, 'افتح اليوم أولاً');
+      expect(await db.query('day_accounts'), isEmpty);
+    });
+
+    test('تنبيهات قبل القفل: ما نسيه الوكيل', () async {
+      await setPrices();
+      await controller.load();
+      await controller.openDay();
+
+      expect(controller.closeWarnings, [
+        'لم يُسجَّل إنتاج اليوم.',
+        'لم تُسجَّل مصروفات عامة اليوم.',
+        'لم تُسجَّل توريدة البنكجي.',
+        'لم تُسجَّل توريدة الوكيل.',
+      ]);
+    });
+
+    test('يوم مكتمل: لا تنبيهات', () async {
+      await seedDesignDay();
+      await controller.load();
+      await controller.saveRemittance(
+        RemittanceRole.bankaji,
+        amount: 586000,
+        method: RemittanceMethod.cash,
+      );
+      await controller.saveRemittance(
+        RemittanceRole.agent,
+        amount: 65700,
+        method: RemittanceMethod.cash,
+      );
+
+      expect(controller.closeWarnings, isEmpty);
     });
   });
 

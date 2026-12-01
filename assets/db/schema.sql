@@ -277,7 +277,7 @@ CREATE TABLE remittances (
 --   distribution_total = distributed_loaves × distribution_price   (مبيعات توزيع اليوم الجديدة فقط)
 --   bankaji_required   = window_revenue - general_expenses        (حساب البنكجي)
 --   bankaji_diff       = bankaji_required - bankaji_remitted       (فرق البنكجي)
---   agent_required     = bankaji_required + distribution_total + agent_carry_in
+--   agent_required     = bankaji_required + distribution_total + agent_carry_in - agent_personal_expenses
 --   agent_carry_out    = agent_required - agent_remitted           (ينتقل لحساب الغد)
 CREATE TABLE day_accounts (
   id TEXT PRIMARY KEY,

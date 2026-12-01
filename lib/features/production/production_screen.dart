@@ -274,6 +274,17 @@ class _DiffCard extends StatelessWidget {
   }
 }
 
+/// ملاحظة تحت حجم العجنة: 50 كجم عجين كامل، و37.5 كجم عجين إلا ربع.
+String? _batchSizeNote(double sizeKg) {
+  if (sizeKg == 50) {
+    return 'عجين كامل';
+  }
+  if (sizeKg == 37.5) {
+    return 'عجين إلا ربع';
+  }
+  return null;
+}
+
 /// العجنات: حجم العجنة الثابت، وعجنة 25 كجم الاختيارية للعجنة الأخيرة، ثم
 /// الدقيق المعجون في خانتين منفصلتين: كيلو، وعدد الشوالات المعجونة.
 /// عدد العجنات هو «عدد الجوالات» في بطاقة القطعيات، فلا يُكتب مرتين.
@@ -302,6 +313,16 @@ class _BatchesCard extends StatelessWidget {
                       'حجم العجنة الثابت',
                       style: TextStyle(fontSize: 15, color: textPrimary),
                     ),
+                    if (_batchSizeNote(size) != null)
+                      Text(
+                        _batchSizeNote(size)!,
+                        key: const ValueKey<String>('batch-size-note'),
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: SectionAccent.of(context).main,
+                        ),
+                      ),
                     Text(
                       controller.isToday
                           ? 'يبقى كما هو حتى تغيّره'

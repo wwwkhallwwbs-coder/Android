@@ -49,6 +49,20 @@ class DayRepository {
     return rows.isEmpty ? null : _day(rows.first);
   }
 
+  /// الأيام الموجودة بين تاريخين، تصاعدياً: بعد [after] (كل الأيام إن كان null)
+  /// وقبل [before]. الأيام التي لم تُفتح لا سجلّ لها فلا تظهر.
+  Future<List<DayRecord>> daysBetween(String? after, String before) async {
+    final rows = await _db.query(
+      'days',
+      where: after == null
+          ? 'bakery_id = ? AND date < ?'
+          : 'bakery_id = ? AND date < ? AND date > ?',
+      whereArgs: after == null ? [bakeryId, before] : [bakeryId, before, after],
+      orderBy: 'date',
+    );
+    return rows.map(_day).toList();
+  }
+
   /// يرجع اليوم إن وُجد، وإلا ينشئه ناسخاً الأسعار والمستهدف من الإعدادات
   /// والمصروفات الثابتة من قوالبها.
   Future<DayRecord> getOrCreate(String date) async {

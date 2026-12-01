@@ -66,7 +66,7 @@
 - `lib/features/home/app_shell.dart`: `AppShell` يعرض أقسام `ShellTab` بشريط سفلي. القسم يُبنى عند أول فتح فقط ثم يبقى حياً (`IndexedStack`). متحكمات الأقسام اليومية تنفّذ `DayScreenController` (`lib/features/common/day_screen_controller.dart`): `date` و`load` و`refresh` (تحديث صامت بلا شاشة تحميل). عند التبديل يأخذ القسم الجديد تاريخ القسم السابق، وإن رجعت لقسم أُعيد تحميله لتاريخ مشترك أو حُدّث صامتاً.
 - ألوان الأقسام: `AccentColors` و`SectionAccent` (InheritedWidget) و`sectionTheme` في `lib/features/common/day_widgets.dart`. الشاشات تقرأ لونها بـ `SectionAccent.of(context)` (الافتراضي أخضر الإنتاج، فتعمل وحدها في الاختبارات).
 - قائمة ⋮ (الإعدادات وقفل التطبيق) من `ShellActions` و`ShellMenuButton`، وتختفي إن لم يوجد الشريط.
-- `HomeScreen` يربط الأقسام بالمتحكمات والمستودعات، و`AccountsScreen` مكان محجوز لقسم الحساب.
+- `HomeScreen` يربط الأقسام بالمتحكمات والمستودعات. ترتيب الأقسام: الإنتاج، التوزيع، المصروفات، الحساب، المخزون (المخزون الأخير). قسم الحساب: `AccountsScreen` (حساب البنكجي، حساب الوكيل، حفظ حساب اليوم).
 
 ## عجنة 25 كجم والإنتاج
 
@@ -84,3 +84,10 @@
 
 - العجنات تُكتب من `ProductionController` (عبر `StockRepository.setBatchCount`)، و`StockController` يقرؤها فقط. `StockRepository.ensureDay` ترجع الأصناف المرحَّلة من أمس (`carried`) فتُعرض للقراءة فقط.
 - قسم الحساب: `AccountsController` يقرأ الإنتاج والموزعين والمصروفات ويمرّرها إلى `computeBankajiAccount`، ويكتب التوريدة عبر `RemittanceRepository` (جدول `remittances`، توريدة واحدة لكل يوم وصاحب، بلا UPSERT).
+
+## ملاحظات الإصدار 0.8.0
+
+- `AccountRepository` (`lib/data/account_repository.dart`): `latestBefore(date)` يرجع آخر لقطة `day_accounts` قبل التاريخ (المرحَّل على الوكيل)، و`closeDay` يكتب اللقطة ثم يقفل اليوم في عملية واحدة (اللقطة أولاً لأن trigger يمنع إضافة لقطة ليوم مقفل). يرفض قفل يوم قبله يوم مفتوح (`firstOpenBefore`). `DayRepository.daysBetween` يعطي الأيام المفتوحة بين آخر لقطة واليوم المعروض.
+- `AccountsController`: يحسب اليوم كاملاً من `computeDayAccount` (بما فيه `agentPersonalExpenses`) عبر `_figures`، والمرحَّل من أمس `_carryIn` = مرحَّل آخر لقطة ثم سلسلة الأيام المفتوحة بعدها حياً. التوريدة بالدور (`saveRemittance(role)`)، و`closeDay()` و`closeWarnings` (تنبيهات لا تمنع القفل).
+- معادلة الوكيل صارت: `agentRequired = bankajiRequired + distributionTotal + agentCarryIn − agentPersonalExpenses`، والمرحَّل `agentCarryOut = agentRequired − agentRemitted` (قد يكون سالباً).
+- `test/support/fakes.dart`: `FakeAccounts` (لقطات وقفل في الذاكرة، يقفل اليوم في `FakeDays`) و`FakeDays.daysBetween/lockDay`.

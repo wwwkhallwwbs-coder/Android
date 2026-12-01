@@ -9,8 +9,11 @@ import '../common/day_widgets.dart';
 import '../production/production_controller.dart' show lockedDayMessage;
 import 'accounts_controller.dart';
 
-/// قسم «الحساب»: حساب البنكجي (إيراد الشباك − المصروفات العامة) وتوريدة اليوم
-/// وفرقها، حسب التصميم المعتمد. حساب الوكيل وحفظ اليوم (القفل) في الخطوة التالية.
+/// قسم «الحساب»، حسب التصميم المعتمد:
+/// - حساب البنكجي (إيراد الشباك − المصروفات العامة) وتوريدته وتنبيه فرقها.
+/// - حساب الوكيل (حساب البنكجي + حساب التوزيع + المرحَّل من أمس − مصروفاته
+///   الشخصية) وتوريدته لصاحب المخبز، وما يُرحَّل منه إلى الغد.
+/// - «حفظ حساب اليوم»: يحفظ لقطة الحساب ويقفل اليوم بكل أقسامه بعد تأكيد.
 ///
 /// تملك [controller] وتتخلص منه عند إغلاقها.
 class AccountsScreen extends StatefulWidget {
@@ -91,6 +94,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
     final bankaji = controller.bankaji;
     final window = controller.window;
     final expenses = controller.expenseTotals;
+    final account = controller.dayAccount;
     return ListView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
@@ -100,7 +104,11 @@ class _AccountsScreenState extends State<AccountsScreen> {
             message: controller.error!,
             onClose: controller.dismissError,
           ),
-        if (day == null || bankaji == null || window == null || expenses == null)
+        if (day == null ||
+            bankaji == null ||
+            window == null ||
+            expenses == null ||
+            account == null)
           DayNotOpened(
             needsSettings: controller.needsSettings,
             onOpenDay: () => controller.openDay(),
@@ -135,17 +143,36 @@ class _AccountsScreenState extends State<AccountsScreen> {
             _RemittanceCard(
               // تُعاد تهيئة النموذج عند تغيّر اليوم أو المحفوظ، لا عند كل تحديث.
               key: ValueKey<String>(
-                'remit-${controller.date}-${controller.remittance?.amount}-'
+                'remit-bankaji-${controller.date}-${controller.remittance?.amount}-'
                 '${controller.remittance?.method.name}-'
                 '${controller.remittance?.referenceNo}',
               ),
               controller: controller,
+              role: RemittanceRole.bankaji,
               bankaji: bankaji,
+              account: account,
               locked: day.isLocked,
             ),
-          ] else
-            const _AgentSoon(),
+          ] else ...[
+            _AgentCard(day: day, window: window, account: account),
+            const SizedBox(height: 12),
+            _RemittanceCard(
+              key: ValueKey<String>(
+                'remit-agent-${controller.date}-${controller.agentRemittance?.amount}-'
+                '${controller.agentRemittance?.method.name}-'
+                '${controller.agentRemittance?.referenceNo}',
+              ),
+              controller: controller,
+              role: RemittanceRole.agent,
+              bankaji: bankaji,
+              account: account,
+              locked: day.isLocked,
+            ),
+          ],
+          const SizedBox(height: 12),
+          _CloseCard(controller: controller),
         ],
+        const NextSectionButton(),
       ],
     );
   }
@@ -315,18 +342,25 @@ class _BankajiCard extends StatelessWidget {
   }
 }
 
-/// بطاقة «توريدة اليوم للبنكجي»: المبلغ المورَّد وطريقته، ثم تنبيه الفرق.
+/// بطاقة التوريدة (للبنكجي أو للوكيل): المبلغ المورَّد وطريقته، ثم حالتها.
+/// البنكجي: تنبيه الفرق عن المطلوب. الوكيل: ما يُرحَّل منه إلى الغد.
 class _RemittanceCard extends StatefulWidget {
   const _RemittanceCard({
     super.key,
     required this.controller,
+    required this.role,
     required this.bankaji,
+    required this.account,
     required this.locked,
   });
 
   final AccountsController controller;
+  final RemittanceRole role;
   final BankajiAccount bankaji;
+  final DayAccount account;
   final bool locked;
+
+  bool get isAgent => role == RemittanceRole.agent;
 
   @override
   State<_RemittanceCard> createState() => _RemittanceCardState();
@@ -343,7 +377,9 @@ class _RemittanceCardState extends State<_RemittanceCard> {
   @override
   void initState() {
     super.initState();
-    final saved = widget.controller.remittance;
+    final saved = widget.isAgent
+        ? widget.controller.agentRemittance
+        : widget.controller.remittance;
     _amount = TextEditingController(text: saved == null ? '' : saved.amount.toString());
     _reference = TextEditingController(text: saved?.referenceNo ?? '');
     _method = saved?.method ?? RemittanceMethod.cash;
@@ -364,7 +400,8 @@ class _RemittanceCardState extends State<_RemittanceCard> {
     }
     setState(() => _problem = null);
     FocusScope.of(context).unfocus();
-    await widget.controller.saveBankajiRemittance(
+    await widget.controller.saveRemittance(
+      widget.role,
       amount: amount,
       method: _method,
       referenceNo: _reference.text,
@@ -374,19 +411,20 @@ class _RemittanceCardState extends State<_RemittanceCard> {
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
-    final bankaji = widget.bankaji;
-    final saved = controller.remittance;
+    final saved = widget.isAgent ? controller.agentRemittance : controller.remittance;
+    final requiredAmount =
+        widget.isAgent ? widget.account.agentRequired : widget.bankaji.required;
     final accent = SectionAccent.of(context);
     return DayPanel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const PanelTitle('توريدة اليوم للبنكجي'),
+          PanelTitle(widget.isAgent ? 'توريدتك لصاحب المخبز' : 'توريدة اليوم للبنكجي'),
           const SizedBox(height: 4),
           _AmountRow(
-            label: 'المطلوب توريده من البنكجي',
+            label: widget.isAgent ? 'المطلوب توريده منك' : 'المطلوب توريده من البنكجي',
             valueKey: const ValueKey<String>('remit-required'),
-            value: formatThousands(bankaji.required),
+            value: formatThousands(requiredAmount),
           ),
           const SizedBox(height: 4),
           if (widget.locked)
@@ -394,7 +432,10 @@ class _RemittanceCardState extends State<_RemittanceCard> {
           else
             _form(accent),
           const SizedBox(height: 12),
-          _status(controller, bankaji, saved),
+          if (widget.isAgent)
+            _agentStatus(controller, saved)
+          else
+            _status(controller, widget.bankaji, saved),
         ],
       ),
     );
@@ -504,6 +545,44 @@ class _RemittanceCardState extends State<_RemittanceCard> {
     );
   }
 
+  /// حالة توريدة الوكيل: ما بقي عليه يُرحَّل إلى حساب الغد، وما زاد يُخصم منه.
+  Widget _agentStatus(AccountsController controller, RemittanceRow? saved) {
+    if (saved == null) {
+      return const DayWarningBanner(
+        message: 'لم تُسجَّل توريدتك بعد. كل المطلوب سيُرحَّل إلى حساب الغد.',
+        icon: Icons.info_outline,
+      );
+    }
+    final carry = widget.account.agentCarryOut;
+    if (carry > 0) {
+      return DayWarningBanner(
+        key: const ValueKey<String>('agent-carry-out'),
+        message: 'المتبقي عليك ${formatThousands(carry)} ينتقل إلى حساب الغد.',
+      );
+    }
+    if (carry < 0) {
+      return DayWarningBanner(
+        key: const ValueKey<String>('agent-carry-out'),
+        message: 'ورَّدت زيادة ${formatThousands(-carry)}، وتُخصم من حساب الغد.',
+      );
+    }
+    return Row(
+      children: [
+        const Icon(Icons.check_circle_outline, color: brandGreen),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            controller.justSaved
+                ? 'تم حفظ توريدتك، وحسابك مصفّى: لا مرحَّل إلى الغد.'
+                : 'توريدتك مطابقة للمطلوب: لا مرحَّل إلى الغد.',
+            key: const ValueKey<String>('remit-ok'),
+            style: const TextStyle(color: brandGreen, fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
+    );
+  }
+
   /// حالة التوريدة: لم تُسجَّل، أو مطابقة، أو تنبيه الفرق (يظهر فقط عند الاختلاف).
   Widget _status(
     AccountsController controller,
@@ -542,27 +621,225 @@ class _RemittanceCardState extends State<_RemittanceCard> {
   }
 }
 
-/// حساب الوكيل: يُبنى في الخطوة التالية مع حفظ حساب اليوم.
-class _AgentSoon extends StatelessWidget {
-  const _AgentSoon();
+/// بطاقة «حساب الوكيل»: حساب البنكجي + حساب التوزيع + المرحَّل من أمس −
+/// مصروفاته الشخصية = المطلوب منه.
+class _AgentCard extends StatelessWidget {
+  const _AgentCard({
+    required this.day,
+    required this.window,
+    required this.account,
+  });
+
+  final DayRecord day;
+  final WindowAccount window;
+  final DayAccount account;
 
   @override
   Widget build(BuildContext context) {
-    final accent = SectionAccent.of(context);
     return DayPanel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const PanelTitle('حساب الوكيل'),
-          const SizedBox(height: 8),
-          Text(
-            'قريباً: المطلوب من الوكيل = حساب البنكجي + حساب التوزيع + المرحَّل من أمس.',
-            style: TextStyle(fontSize: 14, color: accent.main, height: 1.6),
+          const SizedBox(height: 4),
+          _AmountRow(
+            label: 'حساب البنكجي',
+            valueKey: const ValueKey<String>('agent-bankaji'),
+            value: formatThousands(account.bankajiRequired),
+          ),
+          _AmountRow(
+            label: 'حساب التوزيع',
+            sign: '+',
+            caption:
+                '${formatThousands(window.distributedLoaves)} عيشة × ${formatThousands(day.distributionPrice)}',
+            valueKey: const ValueKey<String>('agent-distribution'),
+            value: formatThousands(account.distributionTotal),
+          ),
+          _AmountRow(
+            label: 'المرحَّل من أمس',
+            sign: account.agentCarryIn >= 0 ? '+' : '',
+            caption: 'ما بقي عليك من الأيام السابقة',
+            valueKey: const ValueKey<String>('agent-carry-in'),
+            value: formatThousands(account.agentCarryIn),
+          ),
+          _AmountRow(
+            label: 'مصروفاتك الشخصية',
+            sign: '−',
+            caption: 'تُنقص المطلوب منك اليوم',
+            valueKey: const ValueKey<String>('agent-personal'),
+            value: formatThousands(account.agentPersonalExpenses),
+          ),
+          const Divider(height: 20),
+          _BigAmount(
+            label: 'المطلوب منك',
+            valueKey: const ValueKey<String>('agent-required'),
+            value: formatThousands(account.agentRequired),
+            negative: account.agentRequired < 0,
           ),
           const SizedBox(height: 8),
           const Text(
-            'مصروفات الوكيل الشخصية تُخصم من حساب الوكيل ولا تدخل حساب البنكجي.',
-            style: TextStyle(fontSize: 13, color: textSecondary, height: 1.6),
+            'مصروفات البنكجي العامة خُصمت في حساب البنكجي، فلا تُخصم هنا مرة ثانية.',
+            style: TextStyle(fontSize: 12, color: textSecondary, height: 1.5),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'مصروفاتك الشخصية تُجمع طوال الشهر وتُخصم من راتبك في آخره.',
+            style: TextStyle(fontSize: 12, color: textSecondary, height: 1.5),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// «حفظ حساب اليوم»: بعد تأكيد يُحفظ الحساب ويُقفل اليوم بكل أقسامه.
+/// في اليوم المقفل تُعرض حالته فقط.
+class _CloseCard extends StatelessWidget {
+  const _CloseCard({required this.controller});
+
+  final AccountsController controller;
+
+  Future<void> _confirm(BuildContext context) async {
+    final account = controller.dayAccount;
+    if (account == null) {
+      return;
+    }
+    final warnings = controller.closeWarnings;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('حفظ حساب اليوم؟'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _SummaryLine('المطلوب من البنكجي', account.bankajiRequired),
+              _SummaryLine('المطلوب منك', account.agentRequired),
+              _SummaryLine('توريدتك', account.agentRemitted),
+              _SummaryLine('ينتقل إلى الغد', account.agentCarryOut),
+              if (warnings.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                for (final warning in warnings)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(Icons.warning_amber_rounded, color: warningColor, size: 18),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            warning,
+                            style: const TextStyle(color: warningColor, fontSize: 13),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+              const SizedBox(height: 10),
+              const Text(
+                'بعد الحفظ يُقفل اليوم بكل أقسامه (الإنتاج والتوزيع والمصروفات '
+                'والمخزون) ولا يمكن تعديله.',
+                style: TextStyle(fontSize: 13, color: textSecondary, height: 1.5),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            key: const ValueKey<String>('close-cancel'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('رجوع'),
+          ),
+          FilledButton(
+            key: const ValueKey<String>('close-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('حفظ وقفل'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await controller.closeDay();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = SectionAccent.of(context);
+    if (controller.isLocked) {
+      return DayPanel(
+        child: Row(
+          children: [
+            Icon(Icons.lock_outline, color: accent.main),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                controller.justClosed
+                    ? 'تم حفظ حساب اليوم وقُفل.'
+                    : 'حساب هذا اليوم محفوظ ومقفل، للقراءة فقط.',
+                key: const ValueKey<String>('day-closed'),
+                style: TextStyle(color: accent.main, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    return DayPanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const PanelTitle('حفظ حساب اليوم'),
+          const SizedBox(height: 6),
+          const Text(
+            'بعد الحفظ يُقفل الحساب ولا يمكن تعديله.',
+            style: TextStyle(fontSize: 13, color: textSecondary),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 50,
+            child: FilledButton(
+              key: const ValueKey<String>('close-day'),
+              style: FilledButton.styleFrom(
+                backgroundColor: accent.main,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              onPressed: () => _confirm(context),
+              child: const Text(
+                'حفظ حساب اليوم',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// سطر في ملخص التأكيد: الاسم والرقم.
+class _SummaryLine extends StatelessWidget {
+  const _SummaryLine(this.label, this.value);
+
+  final String label;
+  final int value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Expanded(child: Text(label, style: const TextStyle(fontSize: 14))),
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Text(
+              formatThousands(value),
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+            ),
           ),
         ],
       ),

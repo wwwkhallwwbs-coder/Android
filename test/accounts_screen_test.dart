@@ -14,7 +14,8 @@ const List<int> _specSacks = [905, 900, 910, 895, 902, 908, 899, 905, 903, 913];
 const String _today = '2026-11-24';
 
 /// اختبارات شاشة الحساب على بدائل في الذاكرة: أرقام التصميم (831,000 − 245,000
-/// = 586,000) وتوريدة البنكجي وتنبيه الفرق.
+/// = 586,000) وتوريدة البنكجي وتنبيه الفرق، وحساب الوكيل (644,700) وتوريدته
+/// والمرحَّل، وحفظ حساب اليوم بعد التأكيد.
 void main() {
   void useTallScreen(WidgetTester tester) {
     tester.view.physicalSize = const Size(800, 3000);
@@ -32,6 +33,7 @@ void main() {
   late FakeDistribution distribution;
   late FakeExpenses expenses;
   late FakeRemittances remittances;
+  late FakeAccounts accounts;
 
   /// يوم مفتوح بأرقام التصميم: 9,040 عيشة، 730 موزعة، مصروفات 245,000.
   DayRecord seedDesignDay({bool locked = false}) {
@@ -50,6 +52,7 @@ void main() {
     distribution = FakeDistribution();
     expenses = FakeExpenses();
     remittances = FakeRemittances();
+    accounts = FakeAccounts(days);
   });
 
   Future<AccountsController> show(WidgetTester tester) async {
@@ -58,6 +61,7 @@ void main() {
       distribution: distribution,
       expenses: expenses,
       remittances: remittances,
+      accounts: accounts,
       clock: () => DateTime(2026, 11, 24, 10),
     );
     await tester.pumpWidget(
@@ -214,11 +218,7 @@ void main() {
     expect(find.textContaining('تنبيه: على البنكجي فرق 86,000'), findsOneWidget);
   });
 
-  testWidgets('حساب الوكيل: قريباً مع قاعدة المصروفات الشخصية', (tester) async {
-    useTallScreen(tester);
-    seedDesignDay();
-    await show(tester);
-
+  Future<void> openAgentTab(WidgetTester tester) async {
     await tester.tap(
       find.descendant(
         of: find.byKey(const ValueKey<String>('accounts-tab')),
@@ -226,10 +226,241 @@ void main() {
       ),
     );
     await settle(tester);
+  }
 
-    expect(find.textContaining('قريباً: المطلوب من الوكيل'), findsOneWidget);
-    expect(find.textContaining('تُخصم من حساب الوكيل'), findsOneWidget);
-    expect(find.byKey(const ValueKey<String>('remit-save')), findsNothing);
+  Future<void> closeDayWithConfirm(WidgetTester tester) async {
+    await tester.tap(find.byKey(const ValueKey<String>('close-day')));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey<String>('close-confirm')));
+    await settle(tester);
+  }
+
+  group('حساب الوكيل', () {
+    testWidgets('586,000 + 65,700 + 0 − 7,000 = 644,700', (tester) async {
+      useTallScreen(tester);
+      seedDesignDay();
+      await show(tester);
+      await openAgentTab(tester);
+
+      expect(textOf(tester, 'agent-bankaji'), '586,000');
+      expect(textOf(tester, 'agent-distribution'), '65,700');
+      expect(find.text('730 عيشة × 90'), findsOneWidget);
+      expect(textOf(tester, 'agent-carry-in'), '0');
+      expect(textOf(tester, 'agent-personal'), '7,000');
+      expect(textOf(tester, 'agent-required'), '644,700');
+      expect(textOf(tester, 'remit-required'), '644,700');
+      expect(find.textContaining('تُجمع طوال الشهر'), findsOneWidget);
+      expect(
+        find.text('لم تُسجَّل توريدتك بعد. كل المطلوب سيُرحَّل إلى حساب الغد.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey<String>('agent-carry-out')), findsNothing);
+      expect(find.byKey(const ValueKey<String>('close-day')), findsOneWidget);
+    });
+
+    testWidgets('المرحَّل من أمس يدخل في المطلوب', (tester) async {
+      useTallScreen(tester);
+      seedDesignDay();
+      accounts.seedClosed('2026-11-23', 12000);
+      await show(tester);
+      await openAgentTab(tester);
+
+      expect(textOf(tester, 'agent-carry-in'), '12,000');
+      expect(textOf(tester, 'agent-required'), '656,700');
+    });
+
+    testWidgets('توريدة 600,000: يبقى 44,700 إلى حساب الغد', (tester) async {
+      useTallScreen(tester);
+      final day = seedDesignDay();
+      await show(tester);
+      await openAgentTab(tester);
+
+      await tester.enterText(amountField(), '600000');
+      await save(tester);
+
+      expect((await remittances.forDay(day.id, RemittanceRole.agent))!.amount, 600000);
+      expect(await remittances.forDay(day.id, RemittanceRole.bankaji), isNull);
+      expect(
+        find.text('المتبقي عليك 44,700 ينتقل إلى حساب الغد.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('توريدة بالمطلوب كاملاً: لا مرحَّل', (tester) async {
+      useTallScreen(tester);
+      seedDesignDay();
+      await show(tester);
+      await openAgentTab(tester);
+
+      await tester.enterText(amountField(), '644700');
+      await save(tester);
+
+      expect(find.byKey(const ValueKey<String>('agent-carry-out')), findsNothing);
+      expect(
+        textOf(tester, 'remit-ok'),
+        'تم حفظ توريدتك، وحسابك مصفّى: لا مرحَّل إلى الغد.',
+      );
+    });
+
+    testWidgets('توريدة زائدة: تُخصم من حساب الغد', (tester) async {
+      useTallScreen(tester);
+      seedDesignDay();
+      await show(tester);
+      await openAgentTab(tester);
+
+      await tester.enterText(amountField(), '650000');
+      await save(tester);
+
+      expect(
+        find.text('ورَّدت زيادة 5,300، وتُخصم من حساب الغد.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('التوريدة المحفوظة تظهر في الخانة مع المرحَّل', (tester) async {
+      useTallScreen(tester);
+      final day = seedDesignDay();
+      remittances.seed(day.id, RemittanceRole.agent, 600000);
+      await show(tester);
+      await openAgentTab(tester);
+
+      expect(tester.widget<TextField>(amountField()).controller!.text, '600000');
+      expect(
+        find.text('المتبقي عليك 44,700 ينتقل إلى حساب الغد.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('تحويل بنكي للوكيل يلزمه رقم العملية', (tester) async {
+      useTallScreen(tester);
+      seedDesignDay();
+      await show(tester);
+      await openAgentTab(tester);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('remit-method')),
+          matching: find.text('تحويل بنكي'),
+        ),
+      );
+      await settle(tester);
+      await tester.enterText(amountField(), '600000');
+      await save(tester);
+
+      expect(find.text('تعذر الحفظ: اكتب رقم عملية التحويل'), findsOneWidget);
+      expect(remittances.last, isNull);
+    });
+  });
+
+  group('حفظ حساب اليوم', () {
+    testWidgets('التأكيد يعرض الملخص والتنبيهات ثم يقفل اليوم', (tester) async {
+      useTallScreen(tester);
+      seedDesignDay();
+      await show(tester);
+
+      await tester.tap(find.byKey(const ValueKey<String>('close-day')));
+      await settle(tester);
+
+      expect(find.text('حفظ حساب اليوم؟'), findsOneWidget);
+      expect(find.text('لم تُسجَّل توريدة البنكجي.'), findsOneWidget);
+      expect(find.text('لم تُسجَّل توريدة الوكيل.'), findsOneWidget);
+      expect(find.text('لم يُسجَّل إنتاج اليوم.'), findsNothing);
+      expect(find.text('لم تُسجَّل مصروفات عامة اليوم.'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.textContaining('بكل أقسامه'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: find.byType(AlertDialog), matching: find.text('644,700')),
+        findsNWidgets(2),
+      );
+      expect(accounts.lastAccount, isNull);
+
+      await tester.tap(find.byKey(const ValueKey<String>('close-confirm')));
+      await settle(tester);
+
+      expect(days.peek(_today)!.isLocked, isTrue);
+      expect(accounts.lastAccount!.agentRequired, 644700);
+      expect(accounts.carryByDate[_today], 644700);
+      expect(textOf(tester, 'day-closed'), 'تم حفظ حساب اليوم وقُفل.');
+      expect(find.byKey(const ValueKey<String>('close-day')), findsNothing);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text(lockedDayMessage), findsOneWidget);
+    });
+
+    testWidgets('الرجوع من التأكيد لا يقفل شيئاً', (tester) async {
+      useTallScreen(tester);
+      seedDesignDay();
+      await show(tester);
+
+      await tester.tap(find.byKey(const ValueKey<String>('close-day')));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey<String>('close-cancel')));
+      await settle(tester);
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(days.peek(_today)!.isLocked, isFalse);
+      expect(accounts.lastAccount, isNull);
+      expect(find.byKey(const ValueKey<String>('close-day')), findsOneWidget);
+    });
+
+    testWidgets('يوم مكتمل: التأكيد بلا تنبيهات', (tester) async {
+      useTallScreen(tester);
+      final day = seedDesignDay();
+      remittances
+        ..seed(day.id, RemittanceRole.bankaji, 586000)
+        ..seed(day.id, RemittanceRole.agent, 644700);
+      await show(tester);
+
+      await tester.tap(find.byKey(const ValueKey<String>('close-day')));
+      await settle(tester);
+
+      expect(find.textContaining('لم تُسجَّل'), findsNothing);
+      expect(find.textContaining('لم يُسجَّل'), findsNothing);
+    });
+
+    testWidgets('لا يُقفل يوم وقبله يوم مفتوح: رسالة واضحة', (tester) async {
+      useTallScreen(tester);
+      days.seedDay('2026-11-23');
+      seedDesignDay();
+      await show(tester);
+
+      await closeDayWithConfirm(tester);
+
+      expect(find.textContaining('اقفل اليوم 2026-11-23 أولاً'), findsOneWidget);
+      expect(days.peek(_today)!.isLocked, isFalse);
+      expect(find.byKey(const ValueKey<String>('day-closed')), findsNothing);
+    });
+
+    testWidgets('اليوم المقفل: حالته فقط، وتبويب الوكيل للقراءة', (tester) async {
+      useTallScreen(tester);
+      final day = seedDesignDay(locked: true);
+      remittances.seed(
+        day.id,
+        RemittanceRole.agent,
+        600000,
+        method: RemittanceMethod.bank,
+        referenceNo: 'TX-3',
+      );
+      await show(tester);
+      await openAgentTab(tester);
+
+      expect(
+        textOf(tester, 'day-closed'),
+        'حساب هذا اليوم محفوظ ومقفل، للقراءة فقط.',
+      );
+      expect(find.byKey(const ValueKey<String>('close-day')), findsNothing);
+      expect(find.byType(TextField), findsNothing);
+      expect(textOf(tester, 'remit-saved-amount'), '600,000');
+      expect(find.text('تحويل بنكي · رقم العملية TX-3'), findsOneWidget);
+      expect(
+        find.text('المتبقي عليك 44,700 ينتقل إلى حساب الغد.'),
+        findsOneWidget,
+      );
+    });
   });
 
   testWidgets('يوم غير مفتوح: زر فتح اليوم ثم تظهر البطاقات', (tester) async {

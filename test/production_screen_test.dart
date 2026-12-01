@@ -273,6 +273,7 @@ void main() {
       expect(find.text('عدد الشوالات المعجونة'), findsOneWidget);
       expect(textOf(tester, 'kneaded-kg'), '500');
       expect(textOf(tester, 'kneaded-sacks'), '10');
+      expect(textOf(tester, 'batch-size-note'), 'عجين كامل');
     });
 
     testWidgets('كتابة عدد الجوالات تحفظ العجنات وتحدّث المعجون', (tester) async {
@@ -332,6 +333,7 @@ void main() {
       await settle(tester);
 
       expect(tester.widget<TextField>(find.byKey(_countKey)).controller!.text, '10');
+      expect(textOf(tester, 'batch-size-note'), 'عجين إلا ربع');
       expect(textOf(tester, 'kneaded-kg'), '375');
       expect(textOf(tester, 'kneaded-sacks'), '7.5');
       expect(settings.saved[SettingKeys.batchSizeKg], 37.5);

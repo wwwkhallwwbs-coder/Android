@@ -4,6 +4,7 @@ import 'package:sqflite/sqflite.dart';
 import '../core/activation.dart';
 import '../core/pin_service.dart';
 import '../core/secret_store.dart';
+import '../data/account_repository.dart';
 import '../data/day_repository.dart';
 import '../data/distribution_repository.dart';
 import '../data/expense_repository.dart';
@@ -241,6 +242,15 @@ class AppController extends ChangeNotifier {
       db,
       bakeryId: info.bakeryId!,
       agentId: info.agentId!,
+      deviceId: info.id,
+    );
+  }
+
+  AccountRepository get accounts {
+    final info = _activatedDevice();
+    return AccountRepository(
+      db,
+      bakeryId: info.bakeryId!,
       deviceId: info.id,
     );
   }

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../core/accounting.dart';
+import '../../data/account_repository.dart';
 import '../../data/day_repository.dart';
 import '../../data/distribution_repository.dart';
 import '../../data/expense_repository.dart';
@@ -10,32 +11,38 @@ import '../../data/util.dart';
 import '../common/day_screen_controller.dart';
 import '../production/production_controller.dart' show lockedDayMessage;
 
-/// حالة شاشة «الحساب»: حساب البنكجي لليوم المعروض (إيراد الشباك − المصروفات
-/// العامة)، وتوريدة البنكجي المسجلة، وفرقها عن المطلوب.
+/// حالة شاشة «الحساب»: حساب البنكجي (إيراد الشباك − المصروفات العامة) وتوريدته
+/// وفرقها، وحساب الوكيل (حساب البنكجي + حساب التوزيع + المرحَّل من أمس −
+/// مصروفاته الشخصية) وتوريدته، ثم قفل اليوم.
 ///
 /// المعادلات من `lib/core/accounting.dart` فقط. المتحكم يقرأ إنتاج اليوم
-/// وموزعيه ومصروفاته، فيمرّرها إلى المعادلات، ويكتب التوريدة عبر المستودع.
-/// كل العمليات تُنفَّذ بترتيب استدعائها (طابور واحد)، وأخطاؤها تُحفظ في [error].
+/// وموزعيه ومصروفاته وتوريداته، فيمرّرها إلى المعادلات، ويكتب التوريدة وقفل
+/// اليوم عبر المستودعات. كل العمليات تُنفَّذ بترتيب استدعائها (طابور واحد)،
+/// وأخطاؤها تُحفظ في [error].
 ///
-/// مصروفات الوكيل الشخصية لا تدخل حساب البنكجي أبداً (تُعرض في قسم المصروفات،
-/// وتخص حساب الوكيل في مرحلة لاحقة).
+/// المرحَّل من أمس يأتي من آخر لقطة محفوظة (يوم مقفل)، ويُكمل حسابه من الأيام
+/// المفتوحة بعدها إن وُجدت. مصروفات الوكيل الشخصية لا تدخل حساب البنكجي أبداً،
+/// وتُنقص المطلوب من الوكيل في اليوم نفسه.
 class AccountsController extends ChangeNotifier implements DayScreenController {
   AccountsController({
     required DayRepository days,
     required DistributionRepository distribution,
     required ExpenseRepository expenses,
     required RemittanceRepository remittances,
+    required AccountRepository accounts,
     DateTime Function()? clock,
   })  : _days = days,
         _distribution = distribution,
         _expenses = expenses,
         _remittances = remittances,
+        _accounts = accounts,
         _clock = clock ?? DateTime.now;
 
   final DayRepository _days;
   final DistributionRepository _distribution;
   final ExpenseRepository _expenses;
   final RemittanceRepository _remittances;
+  final AccountRepository _accounts;
   final DateTime Function() _clock;
 
   Future<void> _pending = Future<void>.value();
@@ -75,8 +82,20 @@ class AccountsController extends ChangeNotifier implements DayScreenController {
   /// توريدة البنكجي المسجلة، أو null إن لم تُسجَّل بعد.
   RemittanceRow? remittance;
 
+  /// توريدة الوكيل لصاحب المخبز المسجلة، أو null إن لم تُسجَّل بعد.
+  RemittanceRow? agentRemittance;
+
+  /// حساب اليوم كاملاً (البنكجي والوكيل والمرحَّل).
+  DayAccount? dayAccount;
+
+  /// ملخص إنتاج اليوم (المجموع والقطعية).
+  ProductionSummary? production;
+
   /// تمّ حفظ توريدة للتو (لعرض تأكيد قصير). يُمسح عند أي تغيير آخر.
   bool justSaved = false;
+
+  /// تمّ قفل اليوم للتو.
+  bool justClosed = false;
 
   String get today => formatDate(_clock());
 
@@ -117,6 +136,7 @@ class AccountsController extends ChangeNotifier implements DayScreenController {
       error = null;
       needsSettings = false;
       justSaved = false;
+      justClosed = false;
       _notify();
       try {
         startDate ??= await _days.agentStartDate();
@@ -170,9 +190,25 @@ class AccountsController extends ChangeNotifier implements DayScreenController {
     required RemittanceMethod method,
     String? referenceNo,
   }) {
+    return saveRemittance(
+      RemittanceRole.bankaji,
+      amount: amount,
+      method: method,
+      referenceNo: referenceNo,
+    );
+  }
+
+  /// يسجّل توريدة [role] (البنكجي أو الوكيل) لليوم المعروض.
+  Future<void> saveRemittance(
+    RemittanceRole role, {
+    required int amount,
+    required RemittanceMethod method,
+    String? referenceNo,
+  }) {
     return _enqueue(() async {
       final current = day;
       justSaved = false;
+      justClosed = false;
       if (current == null) {
         error = 'افتح اليوم أولاً';
       } else if (current.isLocked) {
@@ -181,7 +217,7 @@ class AccountsController extends ChangeNotifier implements DayScreenController {
         try {
           await _remittances.save(
             current.id,
-            RemittanceRole.bankaji,
+            role,
             amount: amount,
             method: method,
             referenceNo: referenceNo,
@@ -197,6 +233,50 @@ class AccountsController extends ChangeNotifier implements DayScreenController {
     });
   }
 
+  /// تنبيهات تُعرض قبل قفل اليوم (لا تمنعه): أشياء قد يكون الوكيل نسيها.
+  List<String> get closeWarnings {
+    final expenses = expenseTotals;
+    return <String>[
+      if (production != null && production!.total == 0) 'لم يُسجَّل إنتاج اليوم.',
+      if (expenses != null && expenses.general == 0) 'لم تُسجَّل مصروفات عامة اليوم.',
+      if (remittance == null) 'لم تُسجَّل توريدة البنكجي.',
+      if (agentRemittance == null) 'لم تُسجَّل توريدة الوكيل.',
+    ];
+  }
+
+  /// «حفظ حساب اليوم»: يحفظ لقطة الحساب ويقفل اليوم (للقراءة فقط بعدها).
+  /// لا يُقفل يوم وقبله يوم مفتوح.
+  Future<void> closeDay() {
+    return _enqueue(() async {
+      final current = day;
+      justSaved = false;
+      justClosed = false;
+      if (current == null) {
+        error = 'افتح اليوم أولاً';
+      } else if (current.isLocked) {
+        error = lockedDayMessage;
+      } else {
+        try {
+          final carry = await _carryIn(current);
+          final figures = await _figures(current, carry);
+          await _accounts.closeDay(
+            current,
+            account: figures.account,
+            totalLoaves: figures.production.total,
+            expectedLoaves: figures.production.expected,
+            distributedLoaves: figures.distributedLoaves,
+          );
+          await _refresh();
+          error = null;
+          justClosed = true;
+        } on Object catch (e) {
+          error = _describe(e, 'تعذر قفل اليوم');
+        }
+      }
+      _notify();
+    });
+  }
+
   void dismissError() {
     if (error != null) {
       error = null;
@@ -204,18 +284,22 @@ class AccountsController extends ChangeNotifier implements DayScreenController {
     }
   }
 
-  /// يقرأ اليوم المعروض ويحسب حساب البنكجي بمعادلات lib/core.
-  Future<void> _refresh() async {
-    final found = await _days.find(date);
-    day = found;
-    if (found == null) {
-      window = null;
-      expenseTotals = null;
-      bankaji = null;
-      remittance = null;
-      return;
+  /// المرحَّل من أمس على الوكيل لصباح [found]: من آخر لقطة محفوظة قبله، ثم
+  /// حساب الأيام المفتوحة بعدها بالترتيب (عادة لا يوجد منها شيء لأن الأيام تُقفل
+  /// يومياً).
+  Future<int> _carryIn(DayRecord found) async {
+    final snapshot = await _accounts.latestBefore(found.date);
+    var carry = snapshot?.carryOut ?? 0;
+    final between = await _days.daysBetween(snapshot?.date, found.date);
+    for (final earlier in between) {
+      carry = (await _figures(earlier, carry)).account.agentCarryOut;
     }
-    final production = await _days.production(found);
+    return carry;
+  }
+
+  /// أرقام يوم واحد من قاعدة البيانات، بمعادلات lib/core.
+  Future<_DayFigures> _figures(DayRecord found, int carryIn) async {
+    final summary = await _days.production(found);
     final people = await _distribution.rowsForDay(
       found.id,
       onlyWithEntries: found.isLocked,
@@ -235,24 +319,65 @@ class AccountsController extends ChangeNotifier implements DayScreenController {
           for (final item in items)
             if (item.kind == kind) item.amount,
         ];
-    final saved = await _remittances.forDay(found.id, RemittanceRole.bankaji);
     final totals = summarizeExpenses(
       fixed: amounts(ExpenseKind.fixed),
       variable: amounts(ExpenseKind.variable),
       personal: amounts(ExpenseKind.personal),
     );
+    final bankajiSaved = await _remittances.forDay(found.id, RemittanceRole.bankaji);
+    final agentSaved = await _remittances.forDay(found.id, RemittanceRole.agent);
     final shop = computeWindowAccount(
-      totalLoaves: production.total,
+      totalLoaves: summary.total,
       distributedLoaves: distributed.loaves,
       windowPrice: found.windowPrice,
     );
-    window = shop;
-    expenseTotals = totals;
-    remittance = saved;
-    bankaji = computeBankajiAccount(
-      windowRevenue: shop.windowRevenue,
+    final account = computeDayAccount(
+      totalLoaves: summary.total,
+      distributedLoaves: distributed.loaves,
+      windowPrice: found.windowPrice,
+      distributionPrice: found.distributionPrice,
       generalExpenses: totals.general,
-      remitted: saved?.amount ?? 0,
+      bankajiRemitted: bankajiSaved?.amount ?? 0,
+      agentCarryIn: carryIn,
+      agentRemitted: agentSaved?.amount ?? 0,
+      agentPersonalExpenses: totals.personal,
+    );
+    return _DayFigures(
+      production: summary,
+      distributedLoaves: distributed.loaves,
+      window: shop,
+      expenses: totals,
+      bankajiRemittance: bankajiSaved,
+      agentRemittance: agentSaved,
+      account: account,
+    );
+  }
+
+  /// يقرأ اليوم المعروض ويحسب حساب البنكجي والوكيل بمعادلات lib/core.
+  Future<void> _refresh() async {
+    final found = await _days.find(date);
+    day = found;
+    if (found == null) {
+      window = null;
+      expenseTotals = null;
+      bankaji = null;
+      remittance = null;
+      agentRemittance = null;
+      dayAccount = null;
+      production = null;
+      return;
+    }
+    final figures = await _figures(found, await _carryIn(found));
+    window = figures.window;
+    expenseTotals = figures.expenses;
+    remittance = figures.bankajiRemittance;
+    agentRemittance = figures.agentRemittance;
+    dayAccount = figures.account;
+    production = figures.production;
+    bankaji = computeBankajiAccount(
+      windowRevenue: figures.window.windowRevenue,
+      generalExpenses: figures.expenses.general,
+      remitted: figures.bankajiRemittance?.amount ?? 0,
     );
   }
 
@@ -280,6 +405,9 @@ class AccountsController extends ChangeNotifier implements DayScreenController {
     if (e is ArgumentError) {
       return '$prefix: ${e.message}';
     }
+    if (e is StateError) {
+      return '$prefix: ${e.message}';
+    }
     return '$prefix: $text';
   }
 
@@ -301,4 +429,25 @@ class AccountsController extends ChangeNotifier implements DayScreenController {
     _disposed = true;
     super.dispose();
   }
+}
+
+/// أرقام يوم واحد بعد حسابها.
+class _DayFigures {
+  const _DayFigures({
+    required this.production,
+    required this.distributedLoaves,
+    required this.window,
+    required this.expenses,
+    required this.bankajiRemittance,
+    required this.agentRemittance,
+    required this.account,
+  });
+
+  final ProductionSummary production;
+  final int distributedLoaves;
+  final WindowAccount window;
+  final ExpenseTotals expenses;
+  final RemittanceRow? bankajiRemittance;
+  final RemittanceRow? agentRemittance;
+  final DayAccount account;
 }

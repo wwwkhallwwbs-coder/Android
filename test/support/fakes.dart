@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:makhbazak/core/accounting.dart';
 import 'package:makhbazak/core/labels_ar.dart';
+import 'package:makhbazak/data/account_repository.dart';
 import 'package:makhbazak/data/day_repository.dart';
 import 'package:makhbazak/data/distribution_repository.dart';
 import 'package:makhbazak/data/expense_repository.dart';
@@ -66,6 +67,42 @@ class FakeDays extends DayRepository {
     _sacksOfDay[record.id] = entries;
     return record;
   }
+
+  /// كل الأيام مرتبة بالتاريخ.
+  List<DayRecord> get allDays {
+    final dates = _byDate.keys.toList()..sort();
+    return <DayRecord>[for (final date in dates) _byDate[date]!];
+  }
+
+  /// يقفل اليوم [dayId] (كما يفعل قفل اليوم الحقيقي).
+  void lockDay(String dayId) {
+    for (final entry in _byDate.entries.toList()) {
+      final old = entry.value;
+      if (old.id != dayId) {
+        continue;
+      }
+      _byDate[entry.key] = DayRecord(
+        id: old.id,
+        date: old.date,
+        status: 'locked',
+        windowPrice: old.windowPrice,
+        distributionPrice: old.distributionPrice,
+        targetPerSack: old.targetPerSack,
+        batchSizeKg: old.batchSizeKg,
+      );
+    }
+  }
+
+  @override
+  Future<List<DayRecord>> daysBetween(String? after, String before) async => [
+        for (final day in allDays)
+          if (day.date.compareTo(before) < 0 &&
+              (after == null || day.date.compareTo(after) > 0))
+            day,
+      ];
+
+  /// اليوم بتاريخه إن وُجد (متزامن، لتجهيز الحالة).
+  DayRecord? peek(String date) => _byDate[date];
 
   @override
   Future<DayRecord?> find(String date) async => _byDate[date];
@@ -552,5 +589,66 @@ class FakeRemittances extends RemittanceRepository {
       referenceNo: method == RemittanceMethod.bank ? reference : null,
     );
     last = _byDay[dayId]![role];
+  }
+}
+
+/// لقطات حساب الأيام وقفلها في الذاكرة، بنفس فحوص المستودع الحقيقي
+/// (الترتيب، واليوم المقفل). القفل يغيّر حالة اليوم في [days].
+class FakeAccounts extends AccountRepository {
+  FakeAccounts(this.days) : super(_NoDatabase(), bakeryId: 'bakery', deviceId: 'device');
+
+  final FakeDays days;
+
+  /// لقطات الأيام المقفلة بالتاريخ: المرحَّل منها على الوكيل.
+  final Map<String, int> carryByDate = <String, int>{};
+
+  /// آخر حساب قُفل به يوم (للتحقق في الاختبارات).
+  DayAccount? lastAccount;
+
+  /// يزرع يوماً مقفلاً سابقاً بمرحَّله (دون فحص).
+  void seedClosed(String date, int carryOut) {
+    final day = days.peek(date) ?? days.seedDay(date, locked: true);
+    days.lockDay(day.id);
+    carryByDate[date] = carryOut;
+  }
+
+  @override
+  Future<AgentCarry?> latestBefore(String date) async {
+    final dates = carryByDate.keys.where((d) => d.compareTo(date) < 0).toList()..sort();
+    if (dates.isEmpty) {
+      return null;
+    }
+    return AgentCarry(date: dates.last, carryOut: carryByDate[dates.last]!);
+  }
+
+  @override
+  Future<String?> firstOpenBefore(String date) async {
+    for (final day in days.allDays) {
+      if (day.date.compareTo(date) < 0 && !day.isLocked) {
+        return day.date;
+      }
+    }
+    return null;
+  }
+
+  @override
+  Future<void> closeDay(
+    DayRecord day, {
+    required DayAccount account,
+    required int totalLoaves,
+    required int expectedLoaves,
+    required int distributedLoaves,
+  }) async {
+    final earlier = await firstOpenBefore(day.date);
+    if (earlier != null) {
+      throw StateError('اقفل اليوم $earlier أولاً: الأيام تُقفل بالترتيب');
+    }
+    final current = await days.find(day.date);
+    if (current == null || current.isLocked) {
+      throw StateError('day is locked');
+    }
+    carryByDate[day.date] = account.agentCarryOut;
+    lastAccount = account;
+    days.lockDay(day.id);
   }
 }

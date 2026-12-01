@@ -121,6 +121,7 @@ class DayAccount {
     required this.bankajiRemitted,
     required this.bankajiDiff,
     required this.agentCarryIn,
+    required this.agentPersonalExpenses,
     required this.agentRequired,
     required this.agentRemitted,
     required this.agentCarryOut,
@@ -149,7 +150,12 @@ class DayAccount {
   /// المرحَّل من أمس على الوكيل.
   final int agentCarryIn;
 
-  /// المطلوب الكلي من الوكيل = حساب البنكجي + مبيعات التوزيع + المرحَّل من أمس.
+  /// مصروفات الوكيل الشخصية في اليوم: تُنقص المطلوب منه (قرار المستخدم
+  /// 2026-12-01)، وتتجمع شهرياً للخصم من راتبه آخر الشهر. لا تدخل حساب البنكجي.
+  final int agentPersonalExpenses;
+
+  /// المطلوب الكلي من الوكيل = حساب البنكجي + مبيعات التوزيع + المرحَّل من أمس
+  /// − مصروفاته الشخصية.
   final int agentRequired;
 
   final int agentRemitted;
@@ -281,6 +287,7 @@ DayAccount computeDayAccount({
   required int bankajiRemitted,
   required int agentCarryIn,
   required int agentRemitted,
+  int agentPersonalExpenses = 0,
 }) {
   final window = computeWindowAccount(
     totalLoaves: totalLoaves,
@@ -296,7 +303,8 @@ DayAccount computeDayAccount({
     remitted: bankajiRemitted,
   );
   final bankajiRequired = bankaji.required;
-  final agentRequired = bankajiRequired + distributionTotal + agentCarryIn;
+  final agentRequired =
+      bankajiRequired + distributionTotal + agentCarryIn - agentPersonalExpenses;
   return DayAccount(
     windowLoaves: windowLoaves,
     windowRevenue: windowRevenue,
@@ -306,6 +314,7 @@ DayAccount computeDayAccount({
     bankajiRemitted: bankajiRemitted,
     bankajiDiff: bankaji.diff,
     agentCarryIn: agentCarryIn,
+    agentPersonalExpenses: agentPersonalExpenses,
     agentRequired: agentRequired,
     agentRemitted: agentRemitted,
     agentCarryOut: agentRequired - agentRemitted,

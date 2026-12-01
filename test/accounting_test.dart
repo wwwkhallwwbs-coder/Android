@@ -160,6 +160,55 @@ void main() {
     });
   });
 
+  group('مصروفات الوكيل الشخصية تُنقص المطلوب منه', () {
+    DayAccount day({int personal = 0, int carryIn = 0, int remitted = 600000}) {
+      return computeDayAccount(
+        totalLoaves: 9040,
+        distributedLoaves: 730,
+        windowPrice: 100,
+        distributionPrice: 90,
+        generalExpenses: 245000,
+        bankajiRemitted: 500000,
+        agentCarryIn: carryIn,
+        agentRemitted: remitted,
+        agentPersonalExpenses: personal,
+      );
+    }
+
+    test('بلا مصروفات شخصية: 651,700 كما في المواصفة', () {
+      final account = day();
+      expect(account.agentPersonalExpenses, 0);
+      expect(account.agentRequired, 651700);
+      expect(account.agentCarryOut, 51700);
+    });
+
+    test('12,000 شخصية تُنقص المطلوب إلى 639,700 والمرحَّل إلى 39,700', () {
+      final account = day(personal: 12000);
+      expect(account.agentPersonalExpenses, 12000);
+      expect(account.agentRequired, 639700);
+      expect(account.agentCarryOut, 39700);
+    });
+
+    test('لا تغيّر حساب البنكجي ولا فرقه', () {
+      final account = day(personal: 12000);
+      expect(account.generalExpenses, 245000);
+      expect(account.bankajiRequired, 586000);
+      expect(account.bankajiDiff, 86000);
+    });
+
+    test('مع المرحَّل من أمس', () {
+      final account = day(personal: 12000, carryIn: 51700);
+      expect(account.agentRequired, 639700 + 51700);
+      expect(account.agentCarryOut, 639700 + 51700 - 600000);
+    });
+
+    test('إن زادت على المطلوب يصير المرحَّل سالباً (للوكيل)', () {
+      final account = day(personal: 700000, remitted: 0);
+      expect(account.agentRequired, 651700 - 700000);
+      expect(account.agentCarryOut, -48300);
+    });
+  });
+
   group('حساب البنكجي §4.2', () {
     test('إيراد الشباك − المصروفات العامة = المطلوب توريده', () {
       final account = computeBankajiAccount(

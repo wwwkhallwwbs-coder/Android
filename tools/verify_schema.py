@@ -112,7 +112,7 @@ def insert_account(db, day="d1"):
         "INSERT INTO day_accounts(id,day_id,total_loaves,expected_loaves,distributed_loaves,window_loaves,"
         "window_revenue,distribution_total,general_expenses,bankaji_required,bankaji_remitted,bankaji_diff,"
         "agent_carry_in,agent_required,agent_remitted,agent_carry_out,agent_personal_expenses) "
-        "VALUES('a-'||?,?,9040,9000,730,8310,831000,65700,245000,586000,500000,86000,0,651700,600000,51700,84000)",
+        "VALUES('a-'||?,?,9040,9000,730,8310,831000,65700,245000,586000,500000,86000,0,567700,600000,-32300,84000)",
         (day, day),
     )
 
@@ -142,7 +142,10 @@ def test_spec_examples():
     bankaji = window_revenue - general
     agent_required = bankaji + 730 * 90 + 0
     assert (window_revenue, bankaji, bankaji - 500000) == (831000, 586000, 86000)
-    assert (agent_required, agent_required - 600000) == (651700, 51700)  # §4.5
+    assert (agent_required, agent_required - 600000) == (651700, 51700)  # §4.5 (قبل مصروفات الوكيل)
+    # قاعدة المستخدم 2026-12-01: مصروفات الوكيل الشخصية تُنقص المطلوب منه في اليوم نفسه
+    agent_required_after = agent_required - personal[0]
+    assert (agent_required_after, agent_required_after - 600000) == (567700, -32300)
     insert_account(db)
     db.execute("UPDATE days SET status='locked', locked_at='t' WHERE id='d1'")
     row = db.execute(
