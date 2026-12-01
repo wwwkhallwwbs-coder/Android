@@ -1,0 +1,571 @@
+import 'package:flutter/material.dart';
+
+import '../../core/accounting.dart';
+import '../../core/labels_ar.dart';
+import '../../core/numbers.dart';
+import '../../data/models.dart';
+import '../../data/remittance_repository.dart';
+import '../common/day_widgets.dart';
+import '../production/production_controller.dart' show lockedDayMessage;
+import 'accounts_controller.dart';
+
+/// قسم «الحساب»: حساب البنكجي (إيراد الشباك − المصروفات العامة) وتوريدة اليوم
+/// وفرقها، حسب التصميم المعتمد. حساب الوكيل وحفظ اليوم (القفل) في الخطوة التالية.
+///
+/// تملك [controller] وتتخلص منه عند إغلاقها.
+class AccountsScreen extends StatefulWidget {
+  const AccountsScreen({
+    super.key,
+    required this.controller,
+    required this.onOpenSettings,
+  });
+
+  final AccountsController controller;
+
+  /// يفتح شاشة الإعدادات (عند عدم اكتمال الأسعار).
+  final Future<void> Function() onOpenSettings;
+
+  @override
+  State<AccountsScreen> createState() => _AccountsScreenState();
+}
+
+class _AccountsScreenState extends State<AccountsScreen> {
+  /// 0 = حساب البنكجي، 1 = حساب الوكيل.
+  int _tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.ensureLoaded();
+  }
+
+  @override
+  void dispose() {
+    widget.controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openSettings() async {
+    await widget.onOpenSettings();
+    if (mounted) {
+      await widget.controller.openDay();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = widget.controller;
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        return Scaffold(
+          backgroundColor: pageBackground,
+          appBar: buildDayAppBar(
+            title: 'الحساب',
+            date: controller.date,
+            isToday: controller.isToday,
+            canMove: !controller.loading,
+            canGoPrevious: controller.canGoPrevious,
+            canGoNext: controller.canGoNext,
+            onPrevious: () => controller.goToPrevious(),
+            onNext: () => controller.goToNext(),
+            accent: SectionAccent.of(context),
+          ),
+          body: SafeArea(child: _body(controller)),
+        );
+      },
+    );
+  }
+
+  Widget _body(AccountsController controller) {
+    if (controller.loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (controller.loadFailed) {
+      return DayLoadFailed(
+        message: controller.error ?? 'تعذر تحميل اليوم',
+        onRetry: () => controller.load(),
+      );
+    }
+    final day = controller.day;
+    final bankaji = controller.bankaji;
+    final window = controller.window;
+    final expenses = controller.expenseTotals;
+    return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+      children: [
+        if (controller.error != null)
+          DayErrorBanner(
+            message: controller.error!,
+            onClose: controller.dismissError,
+          ),
+        if (day == null || bankaji == null || window == null || expenses == null)
+          DayNotOpened(
+            needsSettings: controller.needsSettings,
+            onOpenDay: () => controller.openDay(),
+            onOpenSettings: () => _openSettings(),
+          )
+        else ...[
+          SegmentedButton<int>(
+            key: const ValueKey<String>('accounts-tab'),
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment<int>(value: 0, label: Text('حساب البنكجي')),
+              ButtonSegment<int>(value: 1, label: Text('حساب الوكيل')),
+            ],
+            selected: {_tab},
+            onSelectionChanged: (values) => setState(() => _tab = values.first),
+          ),
+          const SizedBox(height: 12),
+          if (day.isLocked) ...[
+            const DayWarningBanner(
+              message: lockedDayMessage,
+              icon: Icons.lock_outline,
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (_tab == 0) ...[
+            _BankajiCard(
+              day: day,
+              window: window,
+              bankaji: bankaji,
+            ),
+            const SizedBox(height: 12),
+            _RemittanceCard(
+              // تُعاد تهيئة النموذج عند تغيّر اليوم أو المحفوظ، لا عند كل تحديث.
+              key: ValueKey<String>(
+                'remit-${controller.date}-${controller.remittance?.amount}-'
+                '${controller.remittance?.method.name}-'
+                '${controller.remittance?.referenceNo}',
+              ),
+              controller: controller,
+              bankaji: bankaji,
+              locked: day.isLocked,
+            ),
+          ] else
+            const _AgentSoon(),
+        ],
+      ],
+    );
+  }
+}
+
+/// سطر في بطاقة الحساب: الاسم (وتحته شرح صغير)، فإشارة، فالرقم.
+class _AmountRow extends StatelessWidget {
+  const _AmountRow({
+    required this.label,
+    required this.valueKey,
+    required this.value,
+    this.caption,
+    this.sign = '',
+  });
+
+  final String label;
+  final String? caption;
+  final String sign;
+  final Key valueKey;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = SectionAccent.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: const TextStyle(fontSize: 15, color: textPrimary)),
+                if (caption != null)
+                  Text(
+                    caption!,
+                    style: const TextStyle(fontSize: 12, color: textSecondary),
+                  ),
+              ],
+            ),
+          ),
+          if (sign.isNotEmpty)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 8),
+              child: Text(
+                sign,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: accent.main,
+                ),
+              ),
+            ),
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Text(
+              value,
+              key: valueKey,
+              style: const TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w700,
+                color: textPrimary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// «المطلوب» بخط كبير داخل مربع بلون القسم (أحمر إن نزل عن الصفر).
+class _BigAmount extends StatelessWidget {
+  const _BigAmount({
+    required this.label,
+    required this.valueKey,
+    required this.value,
+    required this.negative,
+  });
+
+  final String label;
+  final Key valueKey;
+  final String value;
+  final bool negative;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = SectionAccent.of(context);
+    final color = negative ? dangerColor : accent.main;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 14),
+      decoration: BoxDecoration(
+        color: negative ? dangerSoft : accent.soft,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: color),
+            ),
+          ),
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Text(
+              value,
+              key: valueKey,
+              style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: color),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// بطاقة «حساب البنكجي»: إيراد الشباك − المصروفات العامة = حساب البنكجي.
+class _BankajiCard extends StatelessWidget {
+  const _BankajiCard({
+    required this.day,
+    required this.window,
+    required this.bankaji,
+  });
+
+  final DayRecord day;
+  final WindowAccount window;
+  final BankajiAccount bankaji;
+
+  @override
+  Widget build(BuildContext context) {
+    return DayPanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const PanelTitle('حساب البنكجي'),
+          const SizedBox(height: 4),
+          _AmountRow(
+            label: 'إيراد الشباك',
+            caption:
+                '${formatThousands(window.windowLoaves)} عيشة × ${formatThousands(day.windowPrice)}',
+            valueKey: const ValueKey<String>('window-revenue'),
+            value: formatThousands(bankaji.windowRevenue),
+          ),
+          _AmountRow(
+            label: 'مصروفات البنكجي',
+            sign: '−',
+            valueKey: const ValueKey<String>('general-expenses'),
+            value: formatThousands(bankaji.generalExpenses),
+          ),
+          const Divider(height: 20),
+          _BigAmount(
+            label: 'حساب البنكجي',
+            valueKey: const ValueKey<String>('bankaji-required'),
+            value: formatThousands(bankaji.required),
+            negative: bankaji.required < 0,
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'المصروفات الشخصية للوكيل لا تدخل هنا.',
+            style: TextStyle(fontSize: 12, color: textSecondary),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// بطاقة «توريدة اليوم للبنكجي»: المبلغ المورَّد وطريقته، ثم تنبيه الفرق.
+class _RemittanceCard extends StatefulWidget {
+  const _RemittanceCard({
+    super.key,
+    required this.controller,
+    required this.bankaji,
+    required this.locked,
+  });
+
+  final AccountsController controller;
+  final BankajiAccount bankaji;
+  final bool locked;
+
+  @override
+  State<_RemittanceCard> createState() => _RemittanceCardState();
+}
+
+class _RemittanceCardState extends State<_RemittanceCard> {
+  late final TextEditingController _amount;
+  late final TextEditingController _reference;
+  late RemittanceMethod _method;
+
+  /// رسالة فحص محلي (مبلغ فارغ أو غير صالح).
+  String? _problem;
+
+  @override
+  void initState() {
+    super.initState();
+    final saved = widget.controller.remittance;
+    _amount = TextEditingController(text: saved == null ? '' : saved.amount.toString());
+    _reference = TextEditingController(text: saved?.referenceNo ?? '');
+    _method = saved?.method ?? RemittanceMethod.cash;
+  }
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    _reference.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final amount = parseWholeNumber(_amount.text);
+    if (amount == null) {
+      setState(() => _problem = 'اكتب المبلغ المورَّد بالأرقام');
+      return;
+    }
+    setState(() => _problem = null);
+    FocusScope.of(context).unfocus();
+    await widget.controller.saveBankajiRemittance(
+      amount: amount,
+      method: _method,
+      referenceNo: _reference.text,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = widget.controller;
+    final bankaji = widget.bankaji;
+    final saved = controller.remittance;
+    final accent = SectionAccent.of(context);
+    return DayPanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const PanelTitle('توريدة اليوم للبنكجي'),
+          const SizedBox(height: 4),
+          _AmountRow(
+            label: 'المطلوب توريده من البنكجي',
+            valueKey: const ValueKey<String>('remit-required'),
+            value: formatThousands(bankaji.required),
+          ),
+          const SizedBox(height: 4),
+          if (widget.locked)
+            _lockedView(saved)
+          else
+            _form(accent),
+          const SizedBox(height: 12),
+          _status(controller, bankaji, saved),
+        ],
+      ),
+    );
+  }
+
+  Widget _lockedView(RemittanceRow? saved) {
+    if (saved == null) {
+      return const Text(
+        'لا توريدة مسجلة في هذا اليوم',
+        style: TextStyle(color: textSecondary),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _AmountRow(
+          label: 'المبلغ المورَّد',
+          valueKey: const ValueKey<String>('remit-saved-amount'),
+          value: formatThousands(saved.amount),
+        ),
+        Text(
+          saved.method == RemittanceMethod.bank
+              ? 'تحويل بنكي · رقم العملية ${saved.referenceNo ?? ''}'
+              : 'نقداً',
+          style: const TextStyle(fontSize: 13, color: textSecondary),
+        ),
+      ],
+    );
+  }
+
+  Widget _form(AccentColors accent) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'المبلغ المورَّد',
+          style: TextStyle(fontSize: 14, color: textPrimary),
+        ),
+        const SizedBox(height: 6),
+        TextField(
+          key: const ValueKey<String>('remit-amount'),
+          controller: _amount,
+          keyboardType: TextInputType.number,
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+          decoration: boxDecoration(hint: '0', verticalPadding: 13),
+        ),
+        const SizedBox(height: 12),
+        SegmentedButton<RemittanceMethod>(
+          key: const ValueKey<String>('remit-method'),
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment<RemittanceMethod>(
+              value: RemittanceMethod.bank,
+              label: Text('تحويل بنكي'),
+            ),
+            ButtonSegment<RemittanceMethod>(
+              value: RemittanceMethod.cash,
+              label: Text('نقداً'),
+            ),
+          ],
+          selected: {_method},
+          onSelectionChanged: (values) => setState(() {
+            _method = values.first;
+            _problem = null;
+          }),
+        ),
+        if (_method == RemittanceMethod.bank) ...[
+          const SizedBox(height: 12),
+          const Text(
+            'رقم العملية',
+            style: TextStyle(fontSize: 14, color: textPrimary),
+          ),
+          const SizedBox(height: 6),
+          TextField(
+            key: const ValueKey<String>('remit-reference'),
+            controller: _reference,
+            maxLength: maxReferenceLength,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 16),
+            decoration: boxDecoration(hint: 'رقم عملية التحويل').copyWith(counterText: ''),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'إرفاق صورة الإشعار يُضاف في نسخة لاحقة.',
+            style: TextStyle(fontSize: 12, color: textSecondary),
+          ),
+        ],
+        if (_problem != null) ...[
+          const SizedBox(height: 8),
+          Text(_problem!, style: const TextStyle(color: dangerColor)),
+        ],
+        const SizedBox(height: 14),
+        SizedBox(
+          height: 48,
+          child: FilledButton(
+            key: const ValueKey<String>('remit-save'),
+            style: FilledButton.styleFrom(
+              backgroundColor: accent.main,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            onPressed: _save,
+            child: const Text('حفظ التوريدة'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// حالة التوريدة: لم تُسجَّل، أو مطابقة، أو تنبيه الفرق (يظهر فقط عند الاختلاف).
+  Widget _status(
+    AccountsController controller,
+    BankajiAccount bankaji,
+    RemittanceRow? saved,
+  ) {
+    if (saved == null) {
+      return const DayWarningBanner(
+        message: 'لم تُسجَّل توريدة اليوم بعد.',
+        icon: Icons.info_outline,
+      );
+    }
+    if (bankaji.hasDiff) {
+      return DayWarningBanner(
+        key: const ValueKey<String>('bankaji-diff'),
+        message: '${bankajiDiffLabel(bankaji.diff)}\n'
+            'المورَّد ${formatThousands(bankaji.remitted)} '
+            'والمطلوب ${formatThousands(bankaji.required)}.',
+      );
+    }
+    return Row(
+      children: [
+        const Icon(Icons.check_circle_outline, color: brandGreen),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            controller.justSaved
+                ? 'تم حفظ التوريدة، وهي مطابقة للمطلوب.'
+                : 'المورَّد مطابق للمطلوب.',
+            key: const ValueKey<String>('remit-ok'),
+            style: const TextStyle(color: brandGreen, fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// حساب الوكيل: يُبنى في الخطوة التالية مع حفظ حساب اليوم.
+class _AgentSoon extends StatelessWidget {
+  const _AgentSoon();
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = SectionAccent.of(context);
+    return DayPanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const PanelTitle('حساب الوكيل'),
+          const SizedBox(height: 8),
+          Text(
+            'قريباً: المطلوب من الوكيل = حساب البنكجي + حساب التوزيع + المرحَّل من أمس.',
+            style: TextStyle(fontSize: 14, color: accent.main, height: 1.6),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'مصروفات الوكيل الشخصية تُخصم من حساب الوكيل ولا تدخل حساب البنكجي.',
+            style: TextStyle(fontSize: 13, color: textSecondary, height: 1.6),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -1,0 +1,556 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:makhbazak/core/accounting.dart';
+import 'package:makhbazak/core/labels_ar.dart';
+import 'package:makhbazak/data/day_repository.dart';
+import 'package:makhbazak/data/distribution_repository.dart';
+import 'package:makhbazak/data/expense_repository.dart';
+import 'package:makhbazak/data/models.dart';
+import 'package:makhbazak/data/remittance_repository.dart';
+import 'package:makhbazak/data/settings_repository.dart';
+import 'package:makhbazak/data/stock_repository.dart';
+import 'package:sqflite/sqflite.dart';
+
+/// بدائل المستودعات لاختبارات الواجهة: كل شيء في الذاكرة وبلا قاعدة بيانات،
+/// فيعمل داخل الزمن المزيَّف لاختبارات الواجهة بلا أي دخل/خرج فعلي.
+/// (القاعدة الحقيقية تُختبر في test/data وفي اختبارات المتحكمات.)
+///
+/// دوال `seed…` متزامنة لتجهيز الحالة قبل عرض الشاشة.
+
+/// قاعدة وهمية: أي استعمال لها خطأ في الاختبار (البدائل لا تلمسها).
+class _NoDatabase extends Fake implements Database {}
+
+class FakeDays extends DayRepository {
+  FakeDays({
+    this.start = '2026-11-01',
+    this.hasSettings = true,
+    this.windowPrice = 100,
+    this.distributionPrice = 90,
+    this.targetPerSack = 900,
+  }) : super(
+          _NoDatabase(),
+          bakeryId: 'bakery',
+          agentId: 'agent',
+          deviceId: 'device',
+        );
+
+  final String start;
+  bool hasSettings;
+  final int windowPrice;
+  final int distributionPrice;
+  final int targetPerSack;
+
+  final Map<String, DayRecord> _byDate = <String, DayRecord>{};
+  final Map<String, Map<int, int>> _sacksOfDay = <String, Map<int, int>>{};
+  int _next = 0;
+
+  /// ينشئ يوماً (مفتوحاً أو مقفلاً) بقطعيات الجوالات [loaves] بالترتيب.
+  DayRecord seedDay(
+    String date, {
+    List<int> loaves = const <int>[],
+    bool locked = false,
+  }) {
+    final record = DayRecord(
+      id: 'day-${_next++}',
+      date: date,
+      status: locked ? 'locked' : 'open',
+      windowPrice: windowPrice,
+      distributionPrice: distributionPrice,
+      targetPerSack: targetPerSack,
+      batchSizeKg: 50,
+    );
+    _byDate[date] = record;
+    final entries = <int, int>{};
+    for (var i = 0; i < loaves.length; i++) {
+      entries[i + 1] = loaves[i];
+    }
+    _sacksOfDay[record.id] = entries;
+    return record;
+  }
+
+  @override
+  Future<DayRecord?> find(String date) async => _byDate[date];
+
+  @override
+  Future<DayRecord> getOrCreate(String date) async => _byDate[date] ?? seedDay(date);
+
+  @override
+  Future<void> updatePrices(
+    String dayId, {
+    int? windowPrice,
+    int? distributionPrice,
+  }) async {
+    for (final entry in _byDate.entries.toList()) {
+      final old = entry.value;
+      if (old.id != dayId) {
+        continue;
+      }
+      if (old.isLocked) {
+        throw StateError('day is locked');
+      }
+      _byDate[entry.key] = DayRecord(
+        id: old.id,
+        date: old.date,
+        status: old.status,
+        windowPrice: windowPrice ?? old.windowPrice,
+        distributionPrice: distributionPrice ?? old.distributionPrice,
+        targetPerSack: old.targetPerSack,
+        batchSizeKg: old.batchSizeKg,
+      );
+    }
+  }
+
+  @override
+  Future<void> updateBatchSize(String dayId, double sizeKg) async {
+    if (sizeKg != 37.5 && sizeKg != 50) {
+      throw ArgumentError('حجم العجنة 37.5 أو 50 كجم');
+    }
+    for (final entry in _byDate.entries.toList()) {
+      final old = entry.value;
+      if (old.id != dayId) {
+        continue;
+      }
+      if (old.isLocked) {
+        throw StateError('day is locked');
+      }
+      _byDate[entry.key] = DayRecord(
+        id: old.id,
+        date: old.date,
+        status: old.status,
+        windowPrice: old.windowPrice,
+        distributionPrice: old.distributionPrice,
+        targetPerSack: old.targetPerSack,
+        batchSizeKg: sizeKg,
+      );
+    }
+  }
+
+  @override
+  Future<bool> hasOpeningSettings() async => hasSettings;
+
+  @override
+  Future<String?> agentStartDate() async => start;
+
+  @override
+  Future<void> setSack(String dayId, int seq, int loaves) async {
+    _sacksOfDay.putIfAbsent(dayId, () => <int, int>{})[seq] = loaves;
+  }
+
+  @override
+  Future<void> cancelSack(String dayId, int seq) async {
+    _sacksOfDay[dayId]?.remove(seq);
+  }
+
+  @override
+  Future<List<SackEntry>> sacks(String dayId) async {
+    final entries = _sacksOfDay[dayId] ?? const <int, int>{};
+    final seqs = entries.keys.toList()..sort();
+    return <SackEntry>[
+      for (final seq in seqs) SackEntry(seq: seq, loaves: entries[seq]!),
+    ];
+  }
+}
+
+class FakeSettings extends SettingsRepository {
+  FakeSettings() : super(_NoDatabase(), bakeryId: 'bakery', deviceId: 'device');
+
+  /// ما كُتب في الإعدادات (المفتاح ← القيمة).
+  final Map<String, Object> saved = <String, Object>{};
+
+  @override
+  Future<void> set(String key, Object value) async {
+    saved[key] = value;
+  }
+
+  @override
+  Future<String?> get(String key) async => saved[key]?.toString();
+}
+
+/// مخزون في الذاكرة: صفوف الدقيق/الخميرة/الغاز وعجنات كل يوم.
+/// «المستخدم» من الدقيق يتبع مجموع العجنات كما في المستودع الحقيقي.
+class FakeStock extends StockRepository {
+  FakeStock() : super(_NoDatabase(), bakeryId: 'bakery', deviceId: 'device');
+
+  final Map<String, Map<StockItem, Map<StockField, double>>> _lines =
+      <String, Map<StockItem, Map<StockField, double>>>{};
+  final Map<String, Map<double, int>> _batches = <String, Map<double, int>>{};
+
+  /// يزرع صف مخزون ليوم (الدقيق بالكجم).
+  void seedLine(
+    String dayId,
+    StockItem item, {
+    double opening = 0,
+    double incoming = 0,
+    double outgoing = 0,
+    double used = 0,
+  }) {
+    _lines.putIfAbsent(dayId, () => <StockItem, Map<StockField, double>>{})[item] =
+        <StockField, double>{
+      StockField.opening: opening,
+      StockField.incoming: incoming,
+      StockField.outgoing: outgoing,
+      StockField.used: used,
+    };
+  }
+
+  /// يزرع عجنات حجم لليوم، ويحدّث «المستخدم» من الدقيق إن وُجد صفه.
+  void seedBatches(String dayId, double sizeKg, int count) {
+    _batches.putIfAbsent(dayId, () => <double, int>{})[sizeKg] = count;
+    _syncUsed(dayId);
+  }
+
+  void _syncUsed(String dayId) {
+    final flour = _lines[dayId]?[StockItem.flour];
+    if (flour != null) {
+      flour[StockField.used] = kneadedFlourKg(_batchLines(dayId));
+    }
+  }
+
+  List<BatchLine> _batchLines(String dayId) {
+    final byKg = _batches[dayId] ?? const <double, int>{};
+    final sizes = byKg.keys.toList()..sort((a, b) => b.compareTo(a));
+    return <BatchLine>[
+      for (final size in sizes)
+        if (byKg[size]! > 0) BatchLine(sizeKg: size, count: byKg[size]!),
+    ];
+  }
+
+  @override
+  Future<List<StockLine>> lines(String dayId) async {
+    final byItem = _lines[dayId] ?? const <StockItem, Map<StockField, double>>{};
+    return <StockLine>[
+      for (final item in StockItem.values)
+        if (byItem[item] != null)
+          StockLine(
+            item: item,
+            opening: byItem[item]![StockField.opening]!,
+            incoming: byItem[item]![StockField.incoming]!,
+            outgoing: byItem[item]![StockField.outgoing]!,
+            used: byItem[item]![StockField.used]!,
+          ),
+    ];
+  }
+
+  /// الأصناف التي يعدّها هذا المزيّف «مرحَّلة من أمس» عند فتح اليوم.
+  Set<StockItem> carriedItems = <StockItem>{};
+
+  @override
+  Future<Set<StockItem>> ensureDay(DayRecord day) async {
+    for (final item in StockItem.values) {
+      final byItem = _lines.putIfAbsent(day.id, () => <StockItem, Map<StockField, double>>{});
+      if (byItem[item] == null) {
+        seedLine(day.id, item);
+      }
+    }
+    _syncUsed(day.id);
+    return Set<StockItem>.of(carriedItems);
+  }
+
+  @override
+  Future<void> setField(
+    String dayId,
+    StockItem item,
+    StockField field,
+    double value,
+  ) async {
+    if (value < 0) {
+      throw ArgumentError('الكمية لا تكون سالبة');
+    }
+    if (_lines[dayId]?[item] == null) {
+      seedLine(dayId, item);
+    }
+    _lines[dayId]![item]![field] = value;
+  }
+
+  @override
+  Future<List<BatchLine>> batches(String dayId) async => _batchLines(dayId);
+
+  @override
+  Future<void> setBatchCount(String dayId, double sizeKg, int count) async {
+    if (count < 0 || count > maxBatchesPerDay) {
+      throw ArgumentError('عدد العجنات من 0 إلى $maxBatchesPerDay');
+    }
+    seedBatches(dayId, sizeKg, count);
+  }
+
+  @override
+  Future<void> moveBatches(String dayId, double fromKg, double toKg) async {
+    final byKg = _batches[dayId];
+    final count = byKg?[fromKg] ?? 0;
+    if (count == 0) {
+      return;
+    }
+    byKg![fromKg] = 0;
+    byKg[toKg] = count;
+    _syncUsed(dayId);
+  }
+}
+
+class FakeDistribution extends DistributionRepository {
+  FakeDistribution()
+      : super(_NoDatabase(), bakeryId: 'bakery', deviceId: 'device');
+
+  final List<DistributorInfo> _people = <DistributorInfo>[];
+  final Map<String, Map<String, int>> _loaves = <String, Map<String, int>>{};
+  final Map<String, Map<String, int>> _paid = <String, Map<String, int>>{};
+  int _next = 0;
+
+  /// يضيف موزعاً باسمه (دون فحص).
+  DistributorInfo seed(String name) {
+    final info = DistributorInfo(id: 'dist-${_next++}', name: name);
+    _people.add(info);
+    return info;
+  }
+
+  void seedLoaves(String dayId, String distributorId, int loaves) {
+    _loaves.putIfAbsent(dayId, () => <String, int>{})[distributorId] = loaves;
+  }
+
+  void seedPaid(String dayId, String distributorId, int paid) {
+    _paid.putIfAbsent(dayId, () => <String, int>{})[distributorId] = paid;
+  }
+
+  bool _taken(String name, {String? exceptId}) =>
+      _people.any((p) => p.name == name && p.id != exceptId);
+
+  String _nextDefaultName() {
+    var n = 1;
+    while (_taken(defaultDistributorName(n))) {
+      n++;
+    }
+    return defaultDistributorName(n);
+  }
+
+  @override
+  Future<List<DistributorInfo>> distributors() async =>
+      List<DistributorInfo>.of(_people);
+
+  @override
+  Future<DistributorInfo> addDistributor([String? name]) async {
+    final String wanted = name == null ? _nextDefaultName() : name.trim();
+    if (wanted.isEmpty) {
+      throw ArgumentError('اكتب اسم الموزع');
+    }
+    if (_taken(wanted)) {
+      throw StateError('يوجد موزع بهذا الاسم');
+    }
+    return seed(wanted);
+  }
+
+  @override
+  Future<void> renameDistributor(String id, String name) async {
+    final wanted = name.trim();
+    if (wanted.isEmpty) {
+      throw ArgumentError('اكتب اسم الموزع');
+    }
+    if (_taken(wanted, exceptId: id)) {
+      throw StateError('يوجد موزع بهذا الاسم');
+    }
+    final index = _people.indexWhere((p) => p.id == id);
+    if (index >= 0) {
+      _people[index] = DistributorInfo(id: id, name: wanted);
+    }
+  }
+
+  @override
+  Future<List<DistributionRow>> rowsForDay(
+    String dayId, {
+    required bool onlyWithEntries,
+  }) async {
+    final loaves = _loaves[dayId] ?? const <String, int>{};
+    final paid = _paid[dayId] ?? const <String, int>{};
+    return <DistributionRow>[
+      for (final p in _people)
+        if (!onlyWithEntries || loaves.containsKey(p.id) || paid.containsKey(p.id))
+          DistributionRow(
+            distributorId: p.id,
+            name: p.name,
+            loaves: loaves[p.id] ?? 0,
+            paid: paid[p.id] ?? 0,
+          ),
+    ];
+  }
+
+  @override
+  Future<void> setLoaves(String dayId, String distributorId, int loaves) async {
+    if (loaves < 0) {
+      throw ArgumentError.value(loaves, 'loaves', 'الكمية لا تكون سالبة');
+    }
+    seedLoaves(dayId, distributorId, loaves);
+  }
+
+  @override
+  Future<void> setPaid(String dayId, String distributorId, int paid) async {
+    if (paid < 0) {
+      throw ArgumentError.value(paid, 'paid', 'المبلغ لا يكون سالباً');
+    }
+    seedPaid(dayId, distributorId, paid);
+  }
+}
+
+class FakeExpenses extends ExpenseRepository {
+  FakeExpenses()
+      : super(
+          _NoDatabase(),
+          bakeryId: 'bakery',
+          agentId: 'agent',
+          deviceId: 'device',
+        );
+
+  final Map<String, List<ExpenseRow>> _byDay = <String, List<ExpenseRow>>{};
+  int _next = 0;
+
+  /// إجمالي الشهر الشخصي المعروض. الافتراضي: يُحسب من بنود كل الأيام المزروعة.
+  MonthlyPersonal? monthlyOverride;
+
+  /// يضيف بنداً لليوم (دون فحص).
+  ExpenseRow seed(String dayId, ExpenseKind kind, String name, int amount) {
+    final row = ExpenseRow(id: 'exp-${_next++}', kind: kind, name: name, amount: amount);
+    _byDay.putIfAbsent(dayId, () => <ExpenseRow>[]).add(row);
+    return row;
+  }
+
+  bool _fixedTaken(String dayId, String name, {String? exceptId}) =>
+      (_byDay[dayId] ?? const <ExpenseRow>[]).any(
+        (row) => row.kind == ExpenseKind.fixed && row.name == name && row.id != exceptId,
+      );
+
+  String _clean(String name) {
+    final cleaned = name.trim();
+    if (cleaned.isEmpty) {
+      throw ArgumentError('اكتب اسم البند');
+    }
+    return cleaned;
+  }
+
+  @override
+  Future<List<ExpenseRow>> forDay(String dayId) async =>
+      List<ExpenseRow>.of(_byDay[dayId] ?? const <ExpenseRow>[]);
+
+  @override
+  Future<List<ExpenseRow>> templates() async => const <ExpenseRow>[];
+
+  @override
+  Future<ExpenseRow> add(
+    String dayId,
+    ExpenseKind kind,
+    String name,
+    int amount, {
+    bool syncTemplate = false,
+  }) async {
+    final cleaned = _clean(name);
+    if (amount < 0) {
+      throw ArgumentError('المبلغ لا يكون سالباً');
+    }
+    if (kind == ExpenseKind.fixed && _fixedTaken(dayId, cleaned)) {
+      throw StateError('يوجد بند ثابت بهذا الاسم');
+    }
+    return seed(dayId, kind, cleaned, amount);
+  }
+
+  @override
+  Future<void> update(
+    String id,
+    String name,
+    int amount, {
+    bool syncTemplate = false,
+  }) async {
+    final cleaned = _clean(name);
+    if (amount < 0) {
+      throw ArgumentError('المبلغ لا يكون سالباً');
+    }
+    for (final entry in _byDay.entries) {
+      final index = entry.value.indexWhere((row) => row.id == id);
+      if (index < 0) {
+        continue;
+      }
+      final old = entry.value[index];
+      if (old.kind == ExpenseKind.fixed && _fixedTaken(entry.key, cleaned, exceptId: id)) {
+        throw StateError('يوجد بند ثابت بهذا الاسم');
+      }
+      entry.value[index] = ExpenseRow(id: id, kind: old.kind, name: cleaned, amount: amount);
+      return;
+    }
+    throw StateError('البند غير موجود');
+  }
+
+  @override
+  Future<void> cancel(String id, {bool syncTemplate = false}) async {
+    for (final rows in _byDay.values) {
+      final index = rows.indexWhere((row) => row.id == id);
+      if (index >= 0) {
+        rows.removeAt(index);
+        return;
+      }
+    }
+    throw StateError('البند غير موجود');
+  }
+
+  @override
+  Future<MonthlyPersonal> monthlyPersonal(String date) async {
+    final fixed = monthlyOverride;
+    if (fixed != null) {
+      return fixed;
+    }
+    final personal = [
+      for (final rows in _byDay.values)
+        for (final row in rows)
+          if (row.kind == ExpenseKind.personal) row,
+    ];
+    return MonthlyPersonal(
+      count: personal.length,
+      total: personal.fold<int>(0, (sum, row) => sum + row.amount),
+    );
+  }
+}
+
+/// توريدات في الذاكرة (يوم ← صاحب ← توريدة)، بنفس فحوص المستودع الحقيقي.
+class FakeRemittances extends RemittanceRepository {
+  FakeRemittances() : super(_NoDatabase(), bakeryId: 'bakery', deviceId: 'device');
+
+  final Map<String, Map<RemittanceRole, RemittanceRow>> _byDay =
+      <String, Map<RemittanceRole, RemittanceRow>>{};
+
+  /// يزرع توريدة (دون فحص).
+  void seed(
+    String dayId,
+    RemittanceRole role,
+    int amount, {
+    RemittanceMethod method = RemittanceMethod.cash,
+    String? referenceNo,
+  }) {
+    _byDay.putIfAbsent(dayId, () => <RemittanceRole, RemittanceRow>{})[role] =
+        RemittanceRow(amount: amount, method: method, referenceNo: referenceNo);
+  }
+
+  /// آخر ما كُتب عبر [save] (للتحقق في الاختبارات).
+  RemittanceRow? last;
+
+  @override
+  Future<RemittanceRow?> forDay(String dayId, RemittanceRole role) async =>
+      _byDay[dayId]?[role];
+
+  @override
+  Future<void> save(
+    String dayId,
+    RemittanceRole role, {
+    required int amount,
+    required RemittanceMethod method,
+    String? referenceNo,
+  }) async {
+    if (amount < 0) {
+      throw ArgumentError('المبلغ لا يكون سالباً');
+    }
+    final reference = referenceNo?.trim();
+    if (method == RemittanceMethod.bank && (reference == null || reference.isEmpty)) {
+      throw ArgumentError('اكتب رقم عملية التحويل');
+    }
+    seed(
+      dayId,
+      role,
+      amount,
+      method: method,
+      referenceNo: method == RemittanceMethod.bank ? reference : null,
+    );
+    last = _byDay[dayId]![role];
+  }
+}
