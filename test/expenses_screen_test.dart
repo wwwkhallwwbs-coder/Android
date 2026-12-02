@@ -27,10 +27,15 @@ void main() {
     }
   }
 
-  ExpensesController buildController(FakeDays days, FakeExpenses expenses) {
+  ExpensesController buildController(
+    FakeDays days,
+    FakeExpenses expenses, {
+    FakeSettings? settings,
+  }) {
     return ExpensesController(
       days: days,
       expenses: expenses,
+      settings: settings,
       clock: () => DateTime(2026, 11, 24, 10),
     );
   }
@@ -118,7 +123,7 @@ void main() {
 
     expect(find.text('لم يُفتح هذا اليوم بعد'), findsNothing);
     expect(find.text('مصروفات ثابتة يومية'), findsOneWidget);
-    expect(find.text('لا بنود ثابتة'), findsOneWidget);
+    expect(find.text('لا بنود ثابتة أخرى'), findsOneWidget);
     expect(amountOf(tester, 'bankaji-total'), '0');
   });
 
@@ -258,5 +263,128 @@ void main() {
     await tester.tap(find.text('إضافة بند ثابت'));
     await settle(tester);
     expect(find.text('تغيير في يوم سابق: يخص هذا اليوم وحده.'), findsOneWidget);
+  });
+
+  group('حساب العمال', () {
+    /// يوم مفتوح بأجور 1,000 للعجان (لكل واحد) و1,500 للفران و1,000 للطاولجي،
+    /// و6 عجنات، وبند ثابت 100,000: مجموع العجنة 4,500 وحساب العمال 27,000.
+    ({FakeDays days, FakeExpenses expenses, DayRecord day}) workersDay({
+      bool locked = false,
+      int kneader = 1000,
+      int baker = 1500,
+      int tawalji = 1000,
+    }) {
+      final days = FakeDays(kneaderRate: kneader, bakerRate: baker, tawaljiRate: tawalji);
+      final day = days.seedDay(_today, locked: locked);
+      days.seedBatchCount(day.id, 6);
+      final expenses = FakeExpenses();
+      expenses.seed(day.id, ExpenseKind.fixed, 'إيجار', 100000);
+      return (days: days, expenses: expenses, day: day);
+    }
+
+    String captionOf(WidgetTester tester) =>
+        tester.widget<Text>(find.byKey(const ValueKey<String>('workers-caption'))).data!;
+
+    testWidgets('عجنات × (2 عجان + فران + طاولجي) تدخل الثابتة ومصروفات البنكجي', (tester) async {
+      useTallScreen(tester);
+      final setup = workersDay();
+      await show(tester, buildController(setup.days, setup.expenses));
+
+      expect(find.text('حساب العمال'), findsOneWidget);
+      expect(captionOf(tester), '6 عجنة × 4,500');
+      expect(amountOf(tester, 'workers-total'), '27,000');
+      expect(amountOf(tester, 'fixed-total'), '127,000');
+      expect(amountOf(tester, 'bankaji-total'), '127,000');
+    });
+
+    testWidgets('بلا أجور محددة: صفر مع تنبيه لتحديدها', (tester) async {
+      useTallScreen(tester);
+      final setup = workersDay(kneader: 0, baker: 0, tawalji: 0);
+      await show(tester, buildController(setup.days, setup.expenses));
+
+      expect(amountOf(tester, 'workers-total'), '0');
+      expect(captionOf(tester), 'لم تُحدَّد أجور العمال بعد: اضغط لتحديدها');
+      expect(amountOf(tester, 'fixed-total'), '100,000');
+    });
+
+    testWidgets('نافذة الأجور: المجموع يُحسب أثناء الكتابة ويُحفظ لليوم والإعدادات', (tester) async {
+      useTallScreen(tester);
+      final setup = workersDay(kneader: 0, baker: 0, tawalji: 0);
+      final settings = FakeSettings();
+      await show(tester, buildController(setup.days, setup.expenses, settings: settings));
+
+      await tester.tap(find.byKey(const ValueKey<String>('workers-row')));
+      await settle(tester);
+      expect(find.text('أجور عمال العجنة الواحدة'), findsOneWidget);
+      expect(find.text('أجور اليوم الحالي تنتقل أيضاً إلى الأيام القادمة.'), findsOneWidget);
+
+      await tester.enterText(find.byKey(const ValueKey<String>('workers-kneader')), '1000');
+      await tester.enterText(find.byKey(const ValueKey<String>('workers-baker')), '1500');
+      await tester.enterText(find.byKey(const ValueKey<String>('workers-tawalji')), '1000');
+      await settle(tester);
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey<String>('workers-dialog-total'))).data,
+        'مجموع عمال العجنة الواحدة: 4,500 جنيه',
+      );
+
+      await tester.tap(find.byKey(const ValueKey<String>('workers-save')));
+      await settle(tester);
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(setup.days.lastWorkerRates, [1000, 1500, 1000]);
+      expect(settings.saved['kneader_rate'], 1000);
+      expect(settings.saved['baker_rate'], 1500);
+      expect(settings.saved['tawalji_rate'], 1000);
+      expect(amountOf(tester, 'workers-total'), '27,000');
+      expect(amountOf(tester, 'fixed-total'), '127,000');
+    });
+
+    testWidgets('نص غير رقمي يُبقي النافذة مفتوحة برسالة ولا يحفظ', (tester) async {
+      useTallScreen(tester);
+      final setup = workersDay();
+      await show(tester, buildController(setup.days, setup.expenses));
+
+      await tester.tap(find.byKey(const ValueKey<String>('workers-row')));
+      await settle(tester);
+      await tester.enterText(find.byKey(const ValueKey<String>('workers-baker')), 'abc');
+      await tester.tap(find.byKey(const ValueKey<String>('workers-save')));
+      await settle(tester);
+
+      expect(find.text('اكتب الأجور بالأرقام'), findsOneWidget);
+      expect(setup.days.lastWorkerRates, isNull);
+    });
+
+    testWidgets('في يوم سابق: النافذة تنبّه أنه يخص ذلك اليوم ولا تكتب الإعدادات', (tester) async {
+      useTallScreen(tester);
+      final setup = workersDay();
+      final settings = FakeSettings();
+      await show(tester, buildController(setup.days, setup.expenses, settings: settings));
+
+      await tester.tap(find.byTooltip('اليوم السابق'));
+      await settle(tester);
+      await tester.tap(find.text('فتح اليوم'));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey<String>('workers-row')));
+      await settle(tester);
+      expect(find.text('تغيير في يوم سابق: يخص هذا اليوم وحده.'), findsOneWidget);
+
+      await tester.enterText(find.byKey(const ValueKey<String>('workers-kneader')), '2000');
+      await tester.tap(find.byKey(const ValueKey<String>('workers-save')));
+      await settle(tester);
+
+      expect(setup.days.lastWorkerRates, [2000, 1500, 1000]);
+      expect(settings.saved, isEmpty);
+    });
+
+    testWidgets('اليوم المقفل: يُعرض حساب العمال بلا نافذة تعديل', (tester) async {
+      useTallScreen(tester);
+      final setup = workersDay(locked: true);
+      await show(tester, buildController(setup.days, setup.expenses));
+
+      expect(amountOf(tester, 'workers-total'), '27,000');
+      await tester.tap(find.byKey(const ValueKey<String>('workers-row')));
+      await settle(tester);
+      expect(find.byType(AlertDialog), findsNothing);
+    });
   });
 }

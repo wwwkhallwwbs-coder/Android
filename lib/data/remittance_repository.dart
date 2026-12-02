@@ -17,6 +17,7 @@ class RemittanceRow {
     required this.amount,
     required this.method,
     this.referenceNo,
+    this.receiptImagePath,
   });
 
   final int amount;
@@ -24,13 +25,15 @@ class RemittanceRow {
 
   /// رقم عملية التحويل (للتحويل البنكي فقط).
   final String? referenceNo;
+
+  /// مسار صورة إشعار التحويل على الجهاز (للتحويل البنكي فقط).
+  final String? receiptImagePath;
 }
 
 /// التوريدات اليومية (جدول `remittances`): توريدة واحدة لكل يوم ولكل صاحب.
 ///
-/// التحويل البنكي يحتاج رقم العملية (المخطط يشترط رقماً أو صورة إشعار، وإرفاق
-/// الصورة غير مبني بعد). لا حذف فعلي، ولا UPSERT: يُحدَّث الصف إن وُجد وإلا
-/// يُضاف. اليوم المقفل للقراءة فقط: أي كتابة عليه ترفعها القاعدة نفسها.
+/// التحويل البنكي يحتاج رقم العملية أو صورة الإشعار (أحدهما على الأقل، كما يشترط
+/// المخطط). لا حذف فعلي، ولا UPSERT: يُحدَّث الصف إن وُجد وإلا يُضاف. اليوم المقفل للقراءة فقط: أي كتابة عليه ترفعها القاعدة نفسها.
 class RemittanceRepository {
   RemittanceRepository(
     this._db, {
@@ -46,7 +49,7 @@ class RemittanceRepository {
   Future<RemittanceRow?> forDay(String dayId, RemittanceRole role) async {
     final rows = await _db.query(
       'remittances',
-      columns: ['amount', 'method', 'reference_no'],
+      columns: ['amount', 'method', 'reference_no', 'receipt_image_path'],
       where: 'day_id = ? AND role = ? AND cancelled_at IS NULL',
       whereArgs: [dayId, role.name],
       limit: 1,
@@ -59,27 +62,32 @@ class RemittanceRepository {
       amount: row['amount']! as int,
       method: row['method'] == 'bank' ? RemittanceMethod.bank : RemittanceMethod.cash,
       referenceNo: row['reference_no'] as String?,
+      receiptImagePath: row['receipt_image_path'] as String?,
     );
   }
 
   /// يسجّل توريدة اليوم (يعدّل الموجودة أو يضيف). المبلغ صفر أو أكثر، والتحويل
-  /// البنكجي يحتاج رقم عملية. النقد يمسح رقم العملية.
+  /// البنكي يحتاج رقم عملية أو صورة إشعار [receiptImagePath]. النقد يمسحهما.
   Future<void> save(
     String dayId,
     RemittanceRole role, {
     required int amount,
     required RemittanceMethod method,
     String? referenceNo,
+    String? receiptImagePath,
   }) async {
     if (amount < 0) {
       throw ArgumentError('المبلغ لا يكون سالباً');
     }
     final reference = referenceNo?.trim();
+    final hasReference = reference != null && reference.isNotEmpty;
+    final receipt = receiptImagePath?.trim();
+    final hasReceipt = receipt != null && receipt.isNotEmpty;
     if (method == RemittanceMethod.bank) {
-      if (reference == null || reference.isEmpty) {
-        throw ArgumentError('اكتب رقم عملية التحويل');
+      if (!hasReference && !hasReceipt) {
+        throw ArgumentError('اكتب رقم العملية أو أرفق صورة الإشعار');
       }
-      if (reference.length > maxReferenceLength) {
+      if (hasReference && reference.length > maxReferenceLength) {
         throw ArgumentError('رقم العملية أطول من $maxReferenceLength حرفاً');
       }
     }
@@ -87,7 +95,8 @@ class RemittanceRepository {
     final values = <String, Object?>{
       'amount': amount,
       'method': method.name,
-      'reference_no': method == RemittanceMethod.bank ? reference : null,
+      'reference_no': method == RemittanceMethod.bank && hasReference ? reference : null,
+      'receipt_image_path': method == RemittanceMethod.bank && hasReceipt ? receipt : null,
       'cancelled_at': null,
       'updated_at': stamp,
       'synced': 0,

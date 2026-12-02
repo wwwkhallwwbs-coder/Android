@@ -1,0 +1,656 @@
+<title>مولّد تفعيل مخبزك</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* تخطيط: عمود واحد ضيق للهاتف؛ بطاقتان (المفتاح، إصدار رمز) وتحذير واحد ثابت. لون واحد للتأكيد (قمح)، وأحمر للخطر فقط. */
+:root {
+  --bg: #f6f3ec;
+  --card: #fffdf8;
+  --fg: #2a241a;
+  --muted: #6b6354;
+  --line: #ddd5c3;
+  --accent: #8a5a12;
+  --accent-fg: #fffdf8;
+  --field: #ffffff;
+  --danger: #a32121;
+  --danger-bg: #fbeaea;
+  --ok: #1f6b3a;
+  --ok-bg: #e7f3ea;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --sans: "Noto Naskh Arabic", "Segoe UI", Tahoma, system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #17140e;
+    --card: #211d14;
+    --fg: #efe8d8;
+    --muted: #a89f8b;
+    --line: #3a3425;
+    --accent: #e0a94b;
+    --accent-fg: #1b1608;
+    --field: #14110b;
+    --danger: #ff8a8a;
+    --danger-bg: #3a1c1c;
+    --ok: #7fd09a;
+    --ok-bg: #1c3425;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #17140e;
+  --card: #211d14;
+  --fg: #efe8d8;
+  --muted: #a89f8b;
+  --line: #3a3425;
+  --accent: #e0a94b;
+  --accent-fg: #1b1608;
+  --field: #14110b;
+  --danger: #ff8a8a;
+  --danger-bg: #3a1c1c;
+  --ok: #7fd09a;
+  --ok-bg: #1c3425;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.7;
+  padding-block: 20px 40px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+main { max-width: 34rem; margin: 0 auto; display: grid; gap: 16px; min-width: 0; }
+h1 { font-size: 1.5rem; margin: 0; text-wrap: balance; }
+h2 { font-size: 1.1rem; margin: 0 0 4px; }
+p { margin: 0; }
+.lead { color: var(--muted); font-size: 0.95rem; }
+.warn {
+  background: var(--danger-bg);
+  color: var(--danger);
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 0.93rem;
+}
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+label { font-weight: 600; font-size: 0.95rem; display: block; margin-bottom: 4px; }
+input[type="text"], input[type="password"], textarea, select {
+  width: 100%;
+  background: var(--field);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font: inherit;
+  min-width: 0;
+}
+textarea { font-family: var(--mono); font-size: 0.85rem; direction: ltr; text-align: left; resize: vertical; }
+input.ltr { direction: ltr; text-align: left; font-family: var(--mono); letter-spacing: 0.04em; }
+button {
+  font: inherit;
+  font-weight: 600;
+  border-radius: 8px;
+  padding: 10px 16px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+  cursor: pointer;
+  min-height: 44px;
+}
+button.ghost { background: transparent; color: var(--accent); }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+.out {
+  background: var(--field);
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  direction: ltr;
+  text-align: left;
+  overflow-wrap: anywhere;
+  user-select: all;
+  min-width: 0;
+}
+.out.big { font-size: 0.95rem; line-height: 1.8; }
+.tag { font-size: 0.85rem; color: var(--muted); }
+.ok { background: var(--ok-bg); color: var(--ok); border-radius: 8px; padding: 8px 12px; font-size: 0.9rem; }
+.err { background: var(--danger-bg); color: var(--danger); border-radius: 8px; padding: 8px 12px; font-size: 0.9rem; }
+.check { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; font-size: 0.9rem; color: var(--muted); }
+.check input { margin-top: 6px; }
+details summary { cursor: pointer; font-weight: 600; font-size: 0.95rem; min-height: 32px; }
+@media (prefers-reduced-motion: no-preference) { button { transition: opacity 0.15s; } button:active { opacity: 0.8; } }
+</style>
+
+<main dir="rtl" lang="ar">
+  <header>
+    <h1>مولّد تفعيل مخبزك</h1>
+    <p class="lead">كل شيء يجري داخل متصفحك. الصفحة لا ترسل شيئاً لأي جهة.</p>
+  </header>
+
+  <div class="warn">المفتاح الخاص هو الذي يصدر الرموز. لا ترسله لأحد (ولا لـ Claude)، واحفظ نسخة منه في مكان آمن. إن ضاع لن تستطيع تفعيل أجهزة جديدة، وإن تسرّب استطاع غيرك إصدار رموز.</div>
+
+  <section class="card" aria-labelledby="h-key">
+    <h2 id="h-key">١. المفتاح (مرة واحدة فقط)</h2>
+    <p class="lead">يُنشأ هنا زوج مفاتيح. المفتاح العام وحده يُرسل لي ليوضع في التطبيق.</p>
+    <div class="row"><button id="gen" type="button">أنشئ زوج المفاتيح</button></div>
+    <div id="gen-out" hidden>
+      <div>
+        <label for="pub-out">المفتاح العام (أرسله لي)</label>
+        <div id="pub-out" class="out"></div>
+        <div class="row" style="margin-top:8px"><button class="ghost" id="copy-pub" type="button">انسخ المفتاح العام</button></div>
+      </div>
+      <div style="margin-top:12px">
+        <label for="priv-out">المفتاح الخاص (احفظه ولا ترسله)</label>
+        <div id="priv-out" class="out"></div>
+        <div class="row" style="margin-top:8px"><button class="ghost" id="copy-priv" type="button">انسخ المفتاح الخاص</button></div>
+        <p class="tag" style="margin-top:8px">الصفحة لا تحتفظ به بعد إغلاقها. الصقه الآن في ملاحظات محمية أو مدير كلمات المرور.</p>
+      </div>
+      <details style="margin-top:12px">
+        <summary>صيغة PEM (إن أردت استعمال أداة tools/activation.py)</summary>
+        <div id="pem-out" class="out" style="white-space:pre-wrap;margin-top:8px"></div>
+      </details>
+    </div>
+    <div id="gen-msg"></div>
+  </section>
+
+  <section class="card" aria-labelledby="h-code">
+    <h2 id="h-code">٢. إصدار رمز تفعيل</h2>
+    <div>
+      <label for="priv-in">المفتاح الخاص</label>
+      <input id="priv-in" type="password" class="ltr" autocomplete="off" spellcheck="false" placeholder="الصق المفتاح الخاص هنا">
+    </div>
+    <label class="check" for="remember"><input id="remember" type="checkbox"> تذكّر المفتاح الخاص في هذا المتصفح (غير مستحسن على جهاز مشترك)</label>
+    <div>
+      <label for="device-in">كود الجهاز (من شاشة التفعيل عند الوكيل)</label>
+      <input id="device-in" type="text" class="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="K7QZ2-MWD4A">
+    </div>
+    <div>
+      <label for="role-in">نوع الرمز</label>
+      <select id="role-in">
+        <option value="agent">وكيل (التطبيق الحالي)</option>
+        <option value="owner">مالك (للتطبيق القادم، لا يقبله تطبيق الوكيل)</option>
+      </select>
+    </div>
+    <div class="row"><button id="issue" type="button">أصدر الرمز</button></div>
+    <div id="code-msg"></div>
+    <div id="code-out" hidden>
+      <label for="code-box">رمز التفعيل</label>
+      <div id="code-box" class="out big"></div>
+      <div class="row" style="margin-top:8px"><button class="ghost" id="copy-code" type="button">انسخ الرمز</button></div>
+      <p class="tag" id="code-info" style="margin-top:8px"></p>
+      <p class="tag" style="margin-top:8px">المفتاح العام المقابل (يجب أن يطابق المفتاح الذي في التطبيق):</p>
+      <div id="pub-of" class="out"></div>
+    </div>
+  </section>
+</main>
+
+<script id="mkz-core">
+/* نواة التشفير: Ed25519 (RFC 8032) وSHA-512 وBase32 بدون أي مكتبة خارجية.
+   تعمل بلا DOM، وتُختبر في Node مقابل مكتبة cryptography في بايثون
+   (tools/verify_activation_web.js). صيغة الرمز مطابقة لـ tools/activation.py. */
+const MKZ = (() => {
+  'use strict';
+
+  /* ---------- SHA-512 ---------- */
+  const M64 = (1n << 64n) - 1n;
+
+  function iroot(n, k) {
+    const kb = BigInt(k);
+    let x = 1n << BigInt(Math.ceil(n.toString(2).length / k));
+    for (;;) {
+      const y = ((kb - 1n) * x + n / (x ** (kb - 1n))) / kb;
+      if (y >= x) return x;
+      x = y;
+    }
+  }
+
+  function firstPrimes(count) {
+    const out = [];
+    for (let c = 2; out.length < count; c++) {
+      if (out.every((p) => c % p !== 0)) out.push(c);
+    }
+    return out;
+  }
+
+  const PRIMES = firstPrimes(80);
+  /* H0 من الجذور التربيعية لأول 8 أعداد أولية، وK من الجذور التكعيبية لأول 80 */
+  const H0 = PRIMES.slice(0, 8).map((p) => iroot(BigInt(p) << 128n, 2) & M64);
+  const K = PRIMES.map((p) => iroot(BigInt(p) << 192n, 3) & M64);
+
+  const rotr = (x, n) => ((x >> n) | (x << (64n - n))) & M64;
+
+  function sha512(bytes) {
+    const len = bytes.length;
+    const total = ((len + 17 + 127) >> 7) << 7;
+    const buf = new Uint8Array(total);
+    buf.set(bytes);
+    buf[len] = 0x80;
+    const bitLen = BigInt(len) * 8n;
+    for (let i = 0; i < 8; i++) buf[total - 1 - i] = Number((bitLen >> BigInt(8 * i)) & 0xffn);
+
+    let H = H0.slice();
+    const W = new Array(80);
+    for (let off = 0; off < total; off += 128) {
+      for (let t = 0; t < 16; t++) {
+        let v = 0n;
+        for (let j = 0; j < 8; j++) v = (v << 8n) | BigInt(buf[off + t * 8 + j]);
+        W[t] = v;
+      }
+      for (let t = 16; t < 80; t++) {
+        const w15 = W[t - 15];
+        const w2 = W[t - 2];
+        const s0 = rotr(w15, 1n) ^ rotr(w15, 8n) ^ (w15 >> 7n);
+        const s1 = rotr(w2, 19n) ^ rotr(w2, 61n) ^ (w2 >> 6n);
+        W[t] = (W[t - 16] + s0 + W[t - 7] + s1) & M64;
+      }
+      let [a, b, c, d, e, f, g, h] = H;
+      for (let t = 0; t < 80; t++) {
+        const S1 = rotr(e, 14n) ^ rotr(e, 18n) ^ rotr(e, 41n);
+        const ch = (e & f) ^ (~e & M64 & g);
+        const t1 = (h + S1 + ch + K[t] + W[t]) & M64;
+        const S0 = rotr(a, 28n) ^ rotr(a, 34n) ^ rotr(a, 39n);
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const t2 = (S0 + maj) & M64;
+        h = g; g = f; f = e; e = (d + t1) & M64;
+        d = c; c = b; b = a; a = (t1 + t2) & M64;
+      }
+      const v = [a, b, c, d, e, f, g, h];
+      H = H.map((x, i) => (x + v[i]) & M64);
+    }
+    const out = new Uint8Array(64);
+    H.forEach((x, i) => {
+      for (let j = 0; j < 8; j++) out[i * 8 + j] = Number((x >> BigInt(56 - 8 * j)) & 0xffn);
+    });
+    return out;
+  }
+
+  /* ---------- Ed25519 ---------- */
+  const P = (1n << 255n) - 19n;
+  const L = (1n << 252n) + 27742317777372353535851937790883648493n;
+  const mod = (a, m = P) => { const r = a % m; return r >= 0n ? r : r + m; };
+  function pow(base, exp, m = P) {
+    let r = 1n;
+    let b = mod(base, m);
+    let e = exp;
+    while (e > 0n) {
+      if (e & 1n) r = (r * b) % m;
+      b = (b * b) % m;
+      e >>= 1n;
+    }
+    return r;
+  }
+  const inv = (a) => pow(a, P - 2n);
+  const D = mod(-121665n * inv(121666n));
+  const D2 = mod(2n * D);
+  const SQRT_M1 = pow(2n, (P - 1n) / 4n);
+
+  function recoverX(y, sign) {
+    const y2 = (y * y) % P;
+    const x2 = mod((y2 - 1n) * inv(D * y2 + 1n));
+    if (x2 === 0n) {
+      if (sign) throw new Error('نقطة غير صالحة');
+      return 0n;
+    }
+    let x = pow(x2, (P + 3n) / 8n);
+    if (mod(x * x - x2) !== 0n) x = mod(x * SQRT_M1);
+    if (mod(x * x - x2) !== 0n) throw new Error('نقطة غير صالحة');
+    if ((x & 1n) !== BigInt(sign)) x = P - x;
+    return x;
+  }
+
+  const GY = mod(4n * inv(5n));
+  const GX = recoverX(GY, 0);
+  const G = [GX, GY, 1n, mod(GX * GY)];
+  const ZERO = [0n, 1n, 1n, 0n];
+
+  function add(p, q) {
+    const [x1, y1, z1, t1] = p;
+    const [x2, y2, z2, t2] = q;
+    const a = mod((y1 - x1) * (y2 - x2));
+    const b = mod((y1 + x1) * (y2 + x2));
+    const c = mod(t1 * D2 * t2);
+    const d = mod(2n * z1 * z2);
+    const e = b - a;
+    const f = d - c;
+    const g = d + c;
+    const h = b + a;
+    return [mod(e * f), mod(g * h), mod(f * g), mod(e * h)];
+  }
+
+  function mul(point, scalar) {
+    let result = ZERO;
+    let addend = point;
+    let k = scalar;
+    while (k > 0n) {
+      if (k & 1n) result = add(result, addend);
+      addend = add(addend, addend);
+      k >>= 1n;
+    }
+    return result;
+  }
+
+  function encodePoint(p) {
+    const zi = inv(p[2]);
+    const x = mod(p[0] * zi);
+    const y = mod(p[1] * zi);
+    return numToBytes(y | ((x & 1n) << 255n), 32);
+  }
+
+  function decodePoint(bytes) {
+    if (bytes.length !== 32) throw new Error('طول النقطة غير صحيح');
+    const v = bytesToNum(bytes);
+    const sign = Number(v >> 255n);
+    const y = v & ((1n << 255n) - 1n);
+    if (y >= P) throw new Error('نقطة غير صالحة');
+    const x = recoverX(y, sign);
+    return [x, y, 1n, mod(x * y)];
+  }
+
+  function bytesToNum(bytes) {
+    let v = 0n;
+    for (let i = bytes.length - 1; i >= 0; i--) v = (v << 8n) | BigInt(bytes[i]);
+    return v;
+  }
+
+  function numToBytes(n, len) {
+    const out = new Uint8Array(len);
+    let v = n;
+    for (let i = 0; i < len; i++) { out[i] = Number(v & 0xffn); v >>= 8n; }
+    return out;
+  }
+
+  const concat = (...arrays) => {
+    const out = new Uint8Array(arrays.reduce((n, a) => n + a.length, 0));
+    let off = 0;
+    for (const a of arrays) { out.set(a, off); off += a.length; }
+    return out;
+  };
+
+  function expandSeed(seed) {
+    if (seed.length !== 32) throw new Error('المفتاح الخاص يجب أن يكون 32 بايت');
+    const h = sha512(seed);
+    const a = h.slice(0, 32);
+    a[0] &= 248;
+    a[31] &= 127;
+    a[31] |= 64;
+    return { a: bytesToNum(a), prefix: h.slice(32) };
+  }
+
+  function publicFromSeed(seed) {
+    return encodePoint(mul(G, expandSeed(seed).a));
+  }
+
+  function sign(seed, message) {
+    const { a, prefix } = expandSeed(seed);
+    const pub = encodePoint(mul(G, a));
+    const r = bytesToNum(sha512(concat(prefix, message))) % L;
+    const R = encodePoint(mul(G, r));
+    const k = bytesToNum(sha512(concat(R, pub, message))) % L;
+    const S = (r + k * a) % L;
+    return concat(R, numToBytes(S, 32));
+  }
+
+  function verify(pub, message, signature) {
+    if (signature.length !== 64) return false;
+    try {
+      const A = decodePoint(pub);
+      const R = decodePoint(signature.slice(0, 32));
+      const S = bytesToNum(signature.slice(32));
+      if (S >= L) return false;
+      const k = bytesToNum(sha512(concat(signature.slice(0, 32), pub, message))) % L;
+      const left = encodePoint(mul(G, S));
+      const right = encodePoint(add(R, mul(A, k)));
+      return left.every((b, i) => b === right[i]);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /* ---------- Base32 وBase64 ---------- */
+  const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+  function base32(bytes) {
+    let out = '';
+    let buffer = 0;
+    let bits = 0;
+    for (const b of bytes) {
+      buffer = (buffer << 8) | b;
+      bits += 8;
+      while (bits >= 5) {
+        bits -= 5;
+        out += ALPHABET[(buffer >> bits) & 31];
+      }
+      buffer &= (1 << bits) - 1;
+    }
+    if (bits > 0) out += ALPHABET[(buffer << (5 - bits)) & 31];
+    return out;
+  }
+
+  function base32decode(text) {
+    if (![0, 2, 4, 5, 7].includes(text.length % 8)) throw new Error('طول الرمز غير صالح');
+    const out = [];
+    let buffer = 0;
+    let bits = 0;
+    for (const ch of text) {
+      const v = ALPHABET.indexOf(ch);
+      if (v < 0) throw new Error('الرمز يحوي أحرفاً غير صالحة');
+      buffer = (buffer << 5) | v;
+      bits += 5;
+      if (bits >= 8) {
+        bits -= 8;
+        out.push((buffer >> bits) & 255);
+        buffer &= (1 << bits) - 1;
+      }
+    }
+    return Uint8Array.from(out);
+  }
+
+  function toB64(bytes) {
+    let s = '';
+    for (const b of bytes) s += String.fromCharCode(b);
+    return btoa(s);
+  }
+
+  function fromB64(text) {
+    const s = atob(text);
+    return Uint8Array.from(s, (c) => c.charCodeAt(0));
+  }
+
+  /* ---------- المفتاح الخاص ---------- */
+  /* بادئة PKCS8 لمفتاح Ed25519 (16 بايت) ثم البذرة 32 بايت */
+  const PKCS8_PREFIX = Uint8Array.from([0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20]);
+
+  function toPem(seed) {
+    const b64 = toB64(concat(PKCS8_PREFIX, seed));
+    return '-----BEGIN PRIVATE KEY-----\n' + b64 + '\n-----END PRIVATE KEY-----\n';
+  }
+
+  /* يقبل Base64 لبذرة 32 بايت، أو ملف PEM بصيغة PKCS8 */
+  function parsePrivate(text) {
+    const cleaned = text.replace(/-----(BEGIN|END) PRIVATE KEY-----/g, '').replace(/\s+/g, '');
+    let bytes;
+    try {
+      bytes = fromB64(cleaned);
+    } catch (e) {
+      throw new Error('المفتاح الخاص غير مقروء');
+    }
+    if (bytes.length === 32) return bytes;
+    if (bytes.length === 48 && PKCS8_PREFIX.every((b, i) => bytes[i] === b)) return bytes.slice(16);
+    throw new Error('المفتاح الخاص غير صالح');
+  }
+
+  function newSeed(cryptoObj) {
+    const seed = new Uint8Array(32);
+    cryptoObj.getRandomValues(seed);
+    return seed;
+  }
+
+  /* ---------- رمز التفعيل (MKZ1) ---------- */
+  const VERSION = 'MKZ1';
+  const ROLES = ['agent', 'owner'];
+
+  function normalizeDevice(text) {
+    const device = text.replace(/[\s-]/g, '').toUpperCase();
+    if (!/^[A-Z2-7]{10}$/.test(device)) {
+      throw new Error('كود الجهاز يجب أن يكون 10 أحرف (A-Z و2-7)');
+    }
+    return device;
+  }
+
+  const group = (text) => text.match(/.{1,5}/g).join('-');
+
+  function makeCode(seed, role, deviceText, issued) {
+    if (!ROLES.includes(role)) throw new Error('نوع الرمز غير معروف');
+    if (!/^\d{8}$/.test(issued)) throw new Error('تاريخ الإصدار بصيغة YYYYMMDD');
+    const payload = new TextEncoder().encode(VERSION + '|' + role + '|' + normalizeDevice(deviceText) + '|' + issued);
+    const body = concat(sign(seed, payload), payload);
+    return VERSION + '-' + group(base32(body));
+  }
+
+  /* نفس خطوات التطبيق: يرجع الحقول، أو يرفع خطأ */
+  function verifyCode(pub, code, deviceText) {
+    const expected = normalizeDevice(deviceText);
+    const compact = code.replace(/[\s-]/g, '').toUpperCase();
+    if (!compact.startsWith(VERSION)) throw new Error('صيغة الرمز غير معروفة');
+    const body = base32decode(compact.slice(VERSION.length));
+    if (body.length <= 64) throw new Error('الرمز قصير');
+    const signature = body.slice(0, 64);
+    const payload = body.slice(64);
+    if (!verify(pub, payload, signature)) throw new Error('التوقيع غير صحيح');
+    const parts = new TextDecoder().decode(payload).split('|');
+    if (parts.length !== 4) throw new Error('الحمولة تالفة');
+    const [version, role, device, issued] = parts;
+    if (version !== VERSION || !ROLES.includes(role) || !/^\d{8}$/.test(issued)) throw new Error('الحمولة غير مدعومة');
+    if (device !== expected) throw new Error('الرمز مخصص لجهاز آخر');
+    return { role, device, issued };
+  }
+
+  return {
+    sha512, publicFromSeed, sign, verify, base32, base32decode, toB64, fromB64,
+    toPem, parsePrivate, newSeed, normalizeDevice, makeCode, verifyCode,
+  };
+})();
+</script>
+
+<script id="mkz-ui">
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const STORE_KEY = 'mkz-private-key';
+
+  const say = (el, text, kind) => {
+    el.innerHTML = '';
+    if (!text) return;
+    const div = document.createElement('div');
+    div.className = kind;
+    div.setAttribute('role', kind === 'err' ? 'alert' : 'status');
+    div.textContent = text;
+    el.appendChild(div);
+  };
+
+  async function copy(text, msgEl, done) {
+    try {
+      await navigator.clipboard.writeText(text);
+      say(msgEl, done, 'ok');
+    } catch (e) {
+      /* بعض العروض ترفض النسخ: نحدد النص ليُنسخ يدوياً */
+      say(msgEl, 'تعذّر النسخ تلقائياً. اضغط مطولاً على النص لنسخه.', 'err');
+    }
+  }
+
+  /* الذاكرة المحلية اختيارية، وقد تكون محجوبة */
+  function readSaved() {
+    try { return localStorage.getItem(STORE_KEY) || ''; } catch (e) { return ''; }
+  }
+  function writeSaved(value) {
+    try {
+      if (value) localStorage.setItem(STORE_KEY, value);
+      else localStorage.removeItem(STORE_KEY);
+    } catch (e) { /* يعمل بدونها */ }
+  }
+
+  const saved = readSaved();
+  if (saved) {
+    $('priv-in').value = saved;
+    $('remember').checked = true;
+  }
+
+  $('gen').addEventListener('click', () => {
+    const seed = MKZ.newSeed(window.crypto);
+    const pub = MKZ.publicFromSeed(seed);
+    $('pub-out').textContent = MKZ.toB64(pub);
+    $('priv-out').textContent = MKZ.toB64(seed);
+    $('pem-out').textContent = MKZ.toPem(seed);
+    $('gen-out').hidden = false;
+    $('priv-in').value = MKZ.toB64(seed);
+    say($('gen-msg'), 'أُنشئ المفتاح. انسخ الخاص واحفظه الآن، وأرسل لي العام فقط.', 'ok');
+  });
+
+  $('copy-pub').addEventListener('click', () => copy($('pub-out').textContent, $('gen-msg'), 'نُسخ المفتاح العام.'));
+  $('copy-priv').addEventListener('click', () => copy($('priv-out').textContent, $('gen-msg'), 'نُسخ المفتاح الخاص. احفظه ولا ترسله لأحد.'));
+
+  $('remember').addEventListener('change', () => {
+    writeSaved($('remember').checked ? $('priv-in').value.trim() : '');
+  });
+
+  function today() {
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    return '' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate());
+  }
+
+  $('issue').addEventListener('click', () => {
+    $('code-out').hidden = true;
+    const msg = $('code-msg');
+    try {
+      const keyText = $('priv-in').value.trim();
+      if (!keyText) throw new Error('الصق المفتاح الخاص أولاً');
+      const seed = MKZ.parsePrivate(keyText);
+      const device = MKZ.normalizeDevice($('device-in').value);
+      const role = $('role-in').value;
+      const issued = today();
+      const code = MKZ.makeCode(seed, role, device, issued);
+      /* فحص ذاتي بنفس خطوات التطبيق قبل عرض الرمز */
+      const pub = MKZ.publicFromSeed(seed);
+      const info = MKZ.verifyCode(pub, code, device);
+      if (info.device !== device || info.role !== role) throw new Error('فشل الفحص الذاتي للرمز');
+      if ($('remember').checked) writeSaved(keyText);
+      $('code-box').textContent = code;
+      $('pub-of').textContent = MKZ.toB64(pub);
+      const info2 = $('code-info');
+      info2.textContent = '';
+      const part = (text, isolate) => {
+        const node = document.createElement(isolate ? 'bdi' : 'span');
+        node.textContent = text;
+        return node;
+      };
+      info2.append(
+        part('الجهاز '), part(device.slice(0, 5) + '-' + device.slice(5), true),
+        part(' · ' + (role === 'agent' ? 'وكيل' : 'مالك') + ' · تاريخ الإصدار '),
+        part(issued.slice(0, 4) + '-' + issued.slice(4, 6) + '-' + issued.slice(6), true),
+      );
+      $('code-out').hidden = false;
+      say(msg, 'الرمز جاهز، وقد اجتاز الفحص الذاتي. أرسله للوكيل ليلصقه في شاشة التفعيل.', 'ok');
+    } catch (e) {
+      say(msg, e.message || 'تعذّر إصدار الرمز', 'err');
+    }
+  });
+
+  $('copy-code').addEventListener('click', () => copy($('code-box').textContent, $('code-msg'), 'نُسخ الرمز.'));
+})();
+</script>

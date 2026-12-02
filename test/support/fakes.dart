@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:makhbazak/core/accounting.dart';
 import 'package:makhbazak/core/labels_ar.dart';
@@ -9,6 +10,7 @@ import 'package:makhbazak/data/models.dart';
 import 'package:makhbazak/data/remittance_repository.dart';
 import 'package:makhbazak/data/settings_repository.dart';
 import 'package:makhbazak/data/stock_repository.dart';
+import 'package:makhbazak/features/accounts/receipt_photos.dart';
 import 'package:sqflite/sqflite.dart';
 
 /// بدائل المستودعات لاختبارات الواجهة: كل شيء في الذاكرة وبلا قاعدة بيانات،
@@ -27,6 +29,9 @@ class FakeDays extends DayRepository {
     this.windowPrice = 100,
     this.distributionPrice = 90,
     this.targetPerSack = 900,
+    this.kneaderRate = 0,
+    this.bakerRate = 0,
+    this.tawaljiRate = 0,
   }) : super(
           _NoDatabase(),
           bakeryId: 'bakery',
@@ -39,6 +44,11 @@ class FakeDays extends DayRepository {
   final int windowPrice;
   final int distributionPrice;
   final int targetPerSack;
+
+  /// أجور العجنة التي تُنسخ إلى كل يوم جديد.
+  final int kneaderRate;
+  final int bakerRate;
+  final int tawaljiRate;
 
   final Map<String, DayRecord> _byDate = <String, DayRecord>{};
   final Map<String, Map<int, int>> _sacksOfDay = <String, Map<int, int>>{};
@@ -58,6 +68,9 @@ class FakeDays extends DayRepository {
       distributionPrice: distributionPrice,
       targetPerSack: targetPerSack,
       batchSizeKg: 50,
+      kneaderRate: kneaderRate,
+      bakerRate: bakerRate,
+      tawaljiRate: tawaljiRate,
     );
     _byDate[date] = record;
     final entries = <int, int>{};
@@ -81,15 +94,7 @@ class FakeDays extends DayRepository {
       if (old.id != dayId) {
         continue;
       }
-      _byDate[entry.key] = DayRecord(
-        id: old.id,
-        date: old.date,
-        status: 'locked',
-        windowPrice: old.windowPrice,
-        distributionPrice: old.distributionPrice,
-        targetPerSack: old.targetPerSack,
-        batchSizeKg: old.batchSizeKg,
-      );
+      _byDate[entry.key] = old.copyWith(status: 'locked');
     }
   }
 
@@ -124,14 +129,9 @@ class FakeDays extends DayRepository {
       if (old.isLocked) {
         throw StateError('day is locked');
       }
-      _byDate[entry.key] = DayRecord(
-        id: old.id,
-        date: old.date,
-        status: old.status,
-        windowPrice: windowPrice ?? old.windowPrice,
-        distributionPrice: distributionPrice ?? old.distributionPrice,
-        targetPerSack: old.targetPerSack,
-        batchSizeKg: old.batchSizeKg,
+      _byDate[entry.key] = old.copyWith(
+        windowPrice: windowPrice,
+        distributionPrice: distributionPrice,
       );
     }
   }
@@ -149,17 +149,49 @@ class FakeDays extends DayRepository {
       if (old.isLocked) {
         throw StateError('day is locked');
       }
-      _byDate[entry.key] = DayRecord(
-        id: old.id,
-        date: old.date,
-        status: old.status,
-        windowPrice: old.windowPrice,
-        distributionPrice: old.distributionPrice,
-        targetPerSack: old.targetPerSack,
-        batchSizeKg: sizeKg,
-      );
+      _byDate[entry.key] = old.copyWith(batchSizeKg: sizeKg);
     }
   }
+
+  /// آخر أجور كُتبت عبر [updateWorkerRates].
+  List<int>? lastWorkerRates;
+
+  @override
+  Future<void> updateWorkerRates(
+    String dayId, {
+    required int kneaderRate,
+    required int bakerRate,
+    required int tawaljiRate,
+  }) async {
+    if (kneaderRate < 0 || bakerRate < 0 || tawaljiRate < 0) {
+      throw ArgumentError('الأجر لا يكون سالباً');
+    }
+    for (final entry in _byDate.entries.toList()) {
+      final old = entry.value;
+      if (old.id != dayId) {
+        continue;
+      }
+      if (old.isLocked) {
+        throw StateError('day is locked');
+      }
+      _byDate[entry.key] = old.copyWith(
+        kneaderRate: kneaderRate,
+        bakerRate: bakerRate,
+        tawaljiRate: tawaljiRate,
+      );
+      lastWorkerRates = <int>[kneaderRate, bakerRate, tawaljiRate];
+    }
+  }
+
+  final Map<String, int> _batchCounts = <String, int>{};
+
+  /// يزرع عدد عجنات اليوم (أساس حساب العمال).
+  void seedBatchCount(String dayId, int count) {
+    _batchCounts[dayId] = count;
+  }
+
+  @override
+  Future<int> batchCount(String dayId) async => _batchCounts[dayId] ?? 0;
 
   @override
   Future<bool> hasOpeningSettings() async => hasSettings;
@@ -554,9 +586,15 @@ class FakeRemittances extends RemittanceRepository {
     int amount, {
     RemittanceMethod method = RemittanceMethod.cash,
     String? referenceNo,
+    String? receiptImagePath,
   }) {
     _byDay.putIfAbsent(dayId, () => <RemittanceRole, RemittanceRow>{})[role] =
-        RemittanceRow(amount: amount, method: method, referenceNo: referenceNo);
+        RemittanceRow(
+      amount: amount,
+      method: method,
+      referenceNo: referenceNo,
+      receiptImagePath: receiptImagePath,
+    );
   }
 
   /// آخر ما كُتب عبر [save] (للتحقق في الاختبارات).
@@ -573,20 +611,25 @@ class FakeRemittances extends RemittanceRepository {
     required int amount,
     required RemittanceMethod method,
     String? referenceNo,
+    String? receiptImagePath,
   }) async {
     if (amount < 0) {
       throw ArgumentError('المبلغ لا يكون سالباً');
     }
     final reference = referenceNo?.trim();
-    if (method == RemittanceMethod.bank && (reference == null || reference.isEmpty)) {
-      throw ArgumentError('اكتب رقم عملية التحويل');
+    final hasReference = reference != null && reference.isNotEmpty;
+    final hasReceipt = receiptImagePath != null && receiptImagePath.trim().isNotEmpty;
+    final bank = method == RemittanceMethod.bank;
+    if (bank && !hasReference && !hasReceipt) {
+      throw ArgumentError('اكتب رقم العملية أو أرفق صورة الإشعار');
     }
     seed(
       dayId,
       role,
       amount,
       method: method,
-      referenceNo: method == RemittanceMethod.bank ? reference : null,
+      referenceNo: bank && hasReference ? reference : null,
+      receiptImagePath: bank && hasReceipt ? receiptImagePath : null,
     );
     last = _byDay[dayId]![role];
   }
@@ -651,4 +694,32 @@ class FakeAccounts extends AccountRepository {
     lastAccount = account;
     days.lockDay(day.id);
   }
+}
+
+/// صور إشعارات في الذاكرة: لا كاميرا ولا ملفات. [nextPath] ما يُرجعه الاختيار
+/// التالي (null = ألغى المستخدم)، و[failWith] يجعل الاختيار يفشل.
+class FakeReceiptPhotos implements ReceiptPhotos {
+  String? nextPath;
+  Object? failWith;
+  int pickCount = 0;
+  ReceiptSource? lastSource;
+
+  @override
+  Future<String?> pick(ReceiptSource source) async {
+    pickCount++;
+    lastSource = source;
+    final failure = failWith;
+    if (failure != null) {
+      throw failure;
+    }
+    return nextPath;
+  }
+
+  @override
+  Widget image(String path, {double? size}) =>
+      SizedBox(
+        key: ValueKey<String>('receipt-image-$path-${size == null ? 'full' : 'thumb'}'),
+        width: size,
+        height: size,
+      );
 }

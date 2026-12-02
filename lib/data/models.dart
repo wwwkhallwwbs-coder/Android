@@ -26,6 +26,9 @@ class DayRecord {
     required this.distributionPrice,
     required this.targetPerSack,
     required this.batchSizeKg,
+    this.kneaderRate = 0,
+    this.bakerRate = 0,
+    this.tawaljiRate = 0,
   });
 
   final String id;
@@ -40,7 +43,35 @@ class DayRecord {
   final int targetPerSack;
   final double batchSizeKg;
 
+  /// أجر العجنة الواحدة لكل عجان، وللفران، وللطاولجي (جنيه).
+  final int kneaderRate;
+  final int bakerRate;
+  final int tawaljiRate;
+
   bool get isLocked => status == 'locked';
+
+  /// نسخة بتغيير بعض الحقول (البقية كما هي).
+  DayRecord copyWith({
+    String? status,
+    int? windowPrice,
+    int? distributionPrice,
+    double? batchSizeKg,
+    int? kneaderRate,
+    int? bakerRate,
+    int? tawaljiRate,
+  }) =>
+      DayRecord(
+        id: id,
+        date: date,
+        status: status ?? this.status,
+        windowPrice: windowPrice ?? this.windowPrice,
+        distributionPrice: distributionPrice ?? this.distributionPrice,
+        targetPerSack: targetPerSack,
+        batchSizeKg: batchSizeKg ?? this.batchSizeKg,
+        kneaderRate: kneaderRate ?? this.kneaderRate,
+        bakerRate: bakerRate ?? this.bakerRate,
+        tawaljiRate: tawaljiRate ?? this.tawaljiRate,
+      );
 }
 
 /// قطعيات جوال واحد: seq رقم الجوال، وloaves عدد العيش.

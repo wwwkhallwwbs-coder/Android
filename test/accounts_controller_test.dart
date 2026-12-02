@@ -251,7 +251,7 @@ void main() {
         method: RemittanceMethod.bank,
       );
 
-      expect(controller.error, contains('رقم عملية'));
+      expect(controller.error, contains('رقم العملية'));
       expect(controller.justSaved, isFalse);
       expect(controller.remittance, isNull);
       expect(await db.query('remittances'), isEmpty);
@@ -300,6 +300,53 @@ void main() {
       expect(controller.error, lockedDayMessage);
       expect(controller.remittance!.amount, 500000);
       expect(controller.bankaji!.diff, 86000);
+    });
+  });
+
+  group('حساب العمال يخصم من حساب البنكجي', () {
+    test('6 عجنات × 4,500 = 27,000: المطلوب من البنكجي 559,000', () async {
+      await settings.set(SettingKeys.kneaderRate, 1000);
+      await settings.set(SettingKeys.bakerRate, 1500);
+      await settings.set(SettingKeys.tawaljiRate, 1000);
+      final day = await seedDesignDay();
+      await db.insert(
+        'kneading_batches',
+        {'id': 'k1', 'day_id': day.id, 'size_kg': 50.0, 'batches': 6},
+      );
+      await controller.load();
+
+      expect(controller.expenseTotals!.workers, 27000);
+      expect(controller.expenseTotals!.fixed, 247000);
+      expect(controller.bankaji!.generalExpenses, 272000);
+      expect(controller.bankaji!.required, 559000);
+      expect(controller.dayAccount!.bankajiRequired, 559000);
+      expect(controller.dayAccount!.agentRequired, 559000 + 65700);
+    });
+
+    test('تدخل في لقطة قفل اليوم ضمن المصروفات العامة', () async {
+      await settings.set(SettingKeys.kneaderRate, 1000);
+      await settings.set(SettingKeys.bakerRate, 1500);
+      await settings.set(SettingKeys.tawaljiRate, 1000);
+      final day = await seedDesignDay();
+      await db.insert(
+        'kneading_batches',
+        {'id': 'k1', 'day_id': day.id, 'size_kg': 50.0, 'batches': 6},
+      );
+      await controller.load();
+      await controller.closeDay();
+
+      expect(controller.error, isNull);
+      final row = (await db.query('day_accounts')).single;
+      expect(row['general_expenses'], 272000);
+      expect(row['bankaji_required'], 559000);
+    });
+
+    test('بلا أجور: لا أثر على حساب البنكجي', () async {
+      await seedDesignDay();
+      await controller.load();
+
+      expect(controller.expenseTotals!.workers, 0);
+      expect(controller.bankaji!.required, 586000);
     });
   });
 
@@ -363,7 +410,7 @@ void main() {
         amount: 1000,
         method: RemittanceMethod.bank,
       );
-      expect(controller.error, contains('رقم عملية'));
+      expect(controller.error, contains('رقم العملية'));
       expect(controller.agentRemittance, isNull);
     });
   });

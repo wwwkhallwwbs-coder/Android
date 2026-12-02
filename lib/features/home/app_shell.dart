@@ -52,11 +52,15 @@ class AppShell extends StatefulWidget {
   final VoidCallback onLock;
 
   @override
-  State<AppShell> createState() => _AppShellState();
+  State<AppShell> createState() => AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
+class AppShellState extends State<AppShell> {
   int _index = 0;
+
+  /// ينتقل إلى القسم رقم [index] (يستعمله الرئيسي بعد حفظ الإعدادات للذهاب
+  /// إلى الإنتاج).
+  void selectTab(int index) => _select(index);
 
   /// التاريخ المشترك (null حتى ينتقل الوكيل بين الأقسام).
   String? _date;

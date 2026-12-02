@@ -344,4 +344,55 @@ void main() {
       expect(bankajiDiffLabel(86000), 'تنبيه: على البنكجي فرق 86,000');
     });
   });
+
+  group('حساب العمال (عجنات × أجر العجنة)', () {
+    test('أجر العجنة الواحدة: عجانان + فران + طاولجي', () {
+      expect(
+        workersPayPerBatch(kneaderRate: 1000, bakerRate: 1500, tawaljiRate: 1000),
+        4500,
+      );
+      expect(
+        workersPayPerBatch(kneaderRate: 0, bakerRate: 0, tawaljiRate: 0),
+        0,
+      );
+    });
+
+    test('6 عجنات × 4,500 = 27,000، وصفر عجنات = صفر', () {
+      expect(
+        computeWorkersPay(batches: 6, kneaderRate: 1000, bakerRate: 1500, tawaljiRate: 1000),
+        27000,
+      );
+      expect(
+        computeWorkersPay(batches: 0, kneaderRate: 1000, bakerRate: 1500, tawaljiRate: 1000),
+        0,
+      );
+    });
+
+    test('يدخل في الثابتة وفي مصروفات البنكجي (فيقلّ حساب البنكجي)', () {
+      final totals = summarizeExpenses(
+        fixed: [220000],
+        variable: [25000],
+        personal: [7000],
+        workersPay: 27000,
+      );
+      expect(totals.workers, 27000);
+      expect(totals.fixed, 247000);
+      expect(totals.variable, 25000);
+      expect(totals.general, 272000);
+      expect(totals.personal, 7000);
+
+      final bankaji = computeBankajiAccount(
+        windowRevenue: 831000,
+        generalExpenses: totals.general,
+      );
+      expect(bankaji.required, 559000);
+    });
+
+    test('بلا حساب عمال: المجاميع كما كانت', () {
+      final totals = summarizeExpenses(fixed: [220000], variable: [25000]);
+      expect(totals.workers, 0);
+      expect(totals.fixed, 220000);
+      expect(totals.general, 245000);
+    });
+  });
 }

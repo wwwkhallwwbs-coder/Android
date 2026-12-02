@@ -202,19 +202,50 @@ WindowAccount computeWindowAccount({
   );
 }
 
+/// عدد العجانين في العجنة الواحدة. العمال أربعة: عجانان وفران وطاولجي.
+const int kneadersPerBatch = 2;
+
+/// أجر عمال العجنة الواحدة: عجانان (لكل عجان [kneaderRate]) + فران + طاولجي.
+int workersPayPerBatch({
+  required int kneaderRate,
+  required int bakerRate,
+  required int tawaljiRate,
+}) =>
+    kneadersPerBatch * kneaderRate + bakerRate + tawaljiRate;
+
+/// حساب العمال في اليوم: عدد العجنات × أجر عمال العجنة الواحدة. يُعدّ بنداً ثابتاً
+/// في مصروفات اليوم فيدخل في مصروفات البنكجي.
+int computeWorkersPay({
+  required int batches,
+  required int kneaderRate,
+  required int bakerRate,
+  required int tawaljiRate,
+}) =>
+    batches *
+    workersPayPerBatch(
+      kneaderRate: kneaderRate,
+      bakerRate: bakerRate,
+      tawaljiRate: tawaljiRate,
+    );
+
 /// مجموع مصروفات اليوم: العامة (الثابتة والمتحركة) تُخصم من إيراد الشباك (حساب
 /// البنكجي)، أما مصروفات الوكيل الشخصية [personal] فلا تدخل فيها لأنها تُخصم من
-/// راتبه آخر الشهر، وتُعرض منفصلة.
+/// راتبه آخر الشهر، وتُعرض منفصلة. [fixed] يشمل [workers] (حساب العمال).
 class ExpenseTotals {
   const ExpenseTotals({
     required this.fixed,
     required this.variable,
     this.personal = 0,
+    this.workers = 0,
   });
 
+  /// إجمالي الثابتة، ومنها حساب العمال [workers].
   final int fixed;
   final int variable;
   final int personal;
+
+  /// حساب العمال (داخل [fixed]).
+  final int workers;
 
   /// إجمالي مصروفات البنكجي (المخصوم من إيراد الشباك). لا يشمل [personal].
   int get general => fixed + variable;
@@ -224,12 +255,14 @@ ExpenseTotals summarizeExpenses({
   required List<int> fixed,
   required List<int> variable,
   List<int> personal = const <int>[],
+  int workersPay = 0,
 }) {
   int sum(List<int> values) => values.fold<int>(0, (total, value) => total + value);
   return ExpenseTotals(
-    fixed: sum(fixed),
+    fixed: sum(fixed) + workersPay,
     variable: sum(variable),
     personal: sum(personal),
+    workers: workersPay,
   );
 }
 

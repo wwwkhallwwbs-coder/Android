@@ -4,6 +4,7 @@ import '../../core/accounting.dart';
 import '../../data/day_repository.dart';
 import '../../data/expense_repository.dart';
 import '../../data/models.dart';
+import '../../data/settings_repository.dart';
 import '../../data/util.dart';
 import '../common/day_screen_controller.dart';
 import '../production/production_controller.dart' show lockedDayMessage;
@@ -17,17 +18,26 @@ import '../production/production_controller.dart' show lockedDayMessage;
 ///
 /// في اليوم الحالي ينتقل أثر تعديل البنود الثابتة إلى الأيام القادمة (قالبها)،
 /// وفي يوم سابق يتغير ذلك اليوم وحده.
+///
+/// «حساب العمال» بند ثابت تلقائي: عدد عجنات اليوم × أجر عمال العجنة الواحدة
+/// (عجانان وفران وطاولجي). أجورها منسوخة في اليوم من الإعدادات، ولا يُخزَّن مبلغه
+/// بل يُحسب من العجنات، فيتبع عدد العجنات في شاشة الإنتاج.
 class ExpensesController extends ChangeNotifier implements DayScreenController {
   ExpensesController({
     required DayRepository days,
     required ExpenseRepository expenses,
+    SettingsRepository? settings,
     DateTime Function()? clock,
   })  : _days = days,
         _expenses = expenses,
+        _settings = settings,
         _clock = clock ?? DateTime.now;
 
   final DayRepository _days;
   final ExpenseRepository _expenses;
+
+  /// تُكتب فيها أجور اليوم الحالي ليأخذها اليوم القادم (اختياري).
+  final SettingsRepository? _settings;
   final DateTime Function() _clock;
 
   Future<void> _pending = Future<void>.value();
@@ -66,6 +76,12 @@ class ExpensesController extends ChangeNotifier implements DayScreenController {
 
   /// إجمالي مصروفات الوكيل الشخصية في شهر اليوم المعروض، أو null إن لم يُفتح اليوم.
   MonthlyPersonal? monthly;
+
+  /// عدد عجنات اليوم المعروض، وأجر عمال العجنة الواحدة، وحساب العمال (عجنات ×
+  /// أجر العجنة). كلها صفر إن لم يُفتح اليوم.
+  int batches = 0;
+  int workersPerBatch = 0;
+  int workersPay = 0;
 
   String get today => formatDate(_clock());
 
@@ -173,6 +189,30 @@ class ExpensesController extends ChangeNotifier implements DayScreenController {
     );
   }
 
+  /// يضبط أجور العجنة الواحدة (لكل عجان، وللفران، وللطاولجي) في اليوم المعروض.
+  /// في اليوم الحالي تُكتب أيضاً في الإعدادات فتسري على الأيام القادمة. يرجع
+  /// رسالة المشكلة أو null.
+  Future<String?> updateWorkerRates({
+    required int kneaderRate,
+    required int bakerRate,
+    required int tawaljiRate,
+  }) {
+    return _write((current) async {
+      await _days.updateWorkerRates(
+        current.id,
+        kneaderRate: kneaderRate,
+        bakerRate: bakerRate,
+        tawaljiRate: tawaljiRate,
+      );
+      final settings = _settings;
+      if (isToday && settings != null) {
+        await settings.set(SettingKeys.kneaderRate, kneaderRate);
+        await settings.set(SettingKeys.bakerRate, bakerRate);
+        await settings.set(SettingKeys.tawaljiRate, tawaljiRate);
+      }
+    });
+  }
+
   /// يلغي بنداً (يبقى في السجل ولا يدخل الحساب).
   Future<void> removeItem(ExpenseRow row) {
     return _write(
@@ -223,6 +263,9 @@ class ExpensesController extends ChangeNotifier implements DayScreenController {
       personal = const <ExpenseRow>[];
       totals = null;
       monthly = null;
+      batches = 0;
+      workersPerBatch = 0;
+      workersPay = 0;
       return;
     }
     final rows = await _expenses.forDay(found.id);
@@ -230,6 +273,19 @@ class ExpensesController extends ChangeNotifier implements DayScreenController {
     final variableRows = rows.where((row) => row.kind == ExpenseKind.variable).toList();
     final personalRows = rows.where((row) => row.kind == ExpenseKind.personal).toList();
     final month = await _expenses.monthlyPersonal(date);
+    final batchTotal = await _days.batchCount(found.id);
+    batches = batchTotal;
+    workersPerBatch = workersPayPerBatch(
+      kneaderRate: found.kneaderRate,
+      bakerRate: found.bakerRate,
+      tawaljiRate: found.tawaljiRate,
+    );
+    workersPay = computeWorkersPay(
+      batches: batchTotal,
+      kneaderRate: found.kneaderRate,
+      bakerRate: found.bakerRate,
+      tawaljiRate: found.tawaljiRate,
+    );
     fixed = fixedRows;
     variable = variableRows;
     personal = personalRows;
@@ -238,6 +294,7 @@ class ExpensesController extends ChangeNotifier implements DayScreenController {
       fixed: fixedRows.map((row) => row.amount).toList(),
       variable: variableRows.map((row) => row.amount).toList(),
       personal: personalRows.map((row) => row.amount).toList(),
+      workersPay: workersPay,
     );
   }
 

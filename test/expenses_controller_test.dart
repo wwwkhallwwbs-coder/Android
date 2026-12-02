@@ -62,6 +62,7 @@ void main() {
     controller = ExpensesController(
       days: days,
       expenses: expenses,
+      settings: settings,
       clock: () => today,
     );
   });
@@ -267,6 +268,98 @@ void main() {
       expect(controller.error, lockedDayMessage);
       expect(names(controller.variable), ['صيانة']);
       expect(controller.totals!.variable, 15000);
+    });
+  });
+
+  group('حساب العمال', () {
+    Future<void> setRates() async {
+      await settings.set(SettingKeys.kneaderRate, 1000);
+      await settings.set(SettingKeys.bakerRate, 1500);
+      await settings.set(SettingKeys.tawaljiRate, 1000);
+    }
+
+    Future<void> addBatches(String dayId, double sizeKg, int count) => db.insert(
+          'kneading_batches',
+          {'id': 'k-$sizeKg', 'day_id': dayId, 'size_kg': sizeKg, 'batches': count},
+        );
+
+    test('بلا عجنات: صفر، وأجر العجنة من الإعدادات', () async {
+      await setRates();
+      await openToday();
+
+      expect(controller.batches, 0);
+      expect(controller.workersPerBatch, 4500);
+      expect(controller.workersPay, 0);
+      expect(controller.totals!.workers, 0);
+    });
+
+    test('6 عجنات × 4,500 = 27,000 تدخل الثابتة ومصروفات البنكجي', () async {
+      await setRates();
+      await openToday();
+      await controller.addItem(ExpenseKind.fixed, 'إيجار', 100000);
+      await controller.addItem(ExpenseKind.variable, 'صيانة', 15000);
+      await addBatches(controller.day!.id, 50, 6);
+      await controller.refresh();
+
+      expect(controller.batches, 6);
+      expect(controller.workersPay, 27000);
+      expect(controller.totals!.workers, 27000);
+      expect(controller.totals!.fixed, 127000);
+      expect(controller.totals!.general, 142000);
+      expect(names(controller.fixed), ['إيجار']);
+    });
+
+    test('تعديل أجور اليوم الحالي يكتب اليوم والإعدادات معاً', () async {
+      await openToday();
+      await addBatches(controller.day!.id, 50, 2);
+
+      final problem = await controller.updateWorkerRates(
+        kneaderRate: 1000,
+        bakerRate: 1500,
+        tawaljiRate: 1000,
+      );
+
+      expect(problem, isNull);
+      expect(controller.error, isNull);
+      expect(controller.day!.kneaderRate, 1000);
+      expect(controller.workersPay, 9000);
+      expect(await settings.getInt(SettingKeys.kneaderRate), 1000);
+      expect(await settings.getInt(SettingKeys.bakerRate), 1500);
+      expect(await settings.getInt(SettingKeys.tawaljiRate), 1000);
+    });
+
+    test('تعديل أجور يوم سابق يخص ذلك اليوم ولا يكتب الإعدادات', () async {
+      await setPrices();
+      await controller.load('2026-11-23');
+      await controller.openDay();
+
+      final problem = await controller.updateWorkerRates(
+        kneaderRate: 700,
+        bakerRate: 800,
+        tawaljiRate: 900,
+      );
+
+      expect(problem, isNull);
+      expect(controller.day!.kneaderRate, 700);
+      expect(await settings.getInt(SettingKeys.kneaderRate), isNull);
+    });
+
+    test('أجر سالب يرجع رسالة، واليوم المقفل يرفض', () async {
+      await openToday();
+      final problem = await controller.updateWorkerRates(
+        kneaderRate: -5,
+        bakerRate: 0,
+        tawaljiRate: 0,
+      );
+      expect(problem, isNotNull);
+
+      await db.rawUpdate(
+        "UPDATE days SET status = 'locked', locked_at = '2026-11-24T20:00:00Z' "
+        "WHERE date = '2026-11-24'",
+      );
+      await controller.load();
+      await controller.updateWorkerRates(kneaderRate: 1, bakerRate: 1, tawaljiRate: 1);
+      expect(controller.error, lockedDayMessage);
     });
   });
 

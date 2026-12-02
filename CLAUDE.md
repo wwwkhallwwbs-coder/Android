@@ -38,6 +38,7 @@ flutter analyze
 flutter test
 python3 -I tools/verify_schema.py
 python3 -I tools/verify_activation.py   # يحتاج: pip install cryptography
+node tools/verify_activation_web.js     # مولّد المتصفح مقابل بايثون (يحتاج node وcryptography)
 flutter build apk --debug
 ```
 

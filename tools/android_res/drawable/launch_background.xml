@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@color/ic_launcher_background"/>
+    <item>
+        <bitmap android:src="@drawable/splash_center" android:gravity="center"/>
+    </item>
+    <item android:bottom="22dp">
+        <bitmap android:src="@drawable/splash_from" android:gravity="bottom|center_horizontal"/>
+    </item>
 </layer-list>

@@ -37,6 +37,9 @@ class DayRepository {
         distributionPrice: row['distribution_price']! as int,
         targetPerSack: row['target_per_sack']! as int,
         batchSizeKg: (row['batch_size_kg']! as num).toDouble(),
+        kneaderRate: (row['kneader_rate'] as int?) ?? 0,
+        bakerRate: (row['baker_rate'] as int?) ?? 0,
+        tawaljiRate: (row['tawalji_rate'] as int?) ?? 0,
       );
 
   Future<DayRecord?> find(String date) async {
@@ -93,6 +96,9 @@ class DayRepository {
         'distribution_price': opening.distributionPrice,
         'target_per_sack': opening.targetPerSack,
         'batch_size_kg': opening.batchSizeKg,
+        'kneader_rate': opening.kneaderRate,
+        'baker_rate': opening.bakerRate,
+        'tawalji_rate': opening.tawaljiRate,
         'device_id': deviceId,
         'created_at': stamp,
         'updated_at': stamp,
@@ -172,6 +178,43 @@ class DayRepository {
     );
   }
 
+  /// يعدّل أجور عمال العجنة الواحدة في اليوم نفسه (لا في الإعدادات).
+  /// اليوم المقفل ترفضه القاعدة (trigger).
+  Future<void> updateWorkerRates(
+    String dayId, {
+    required int kneaderRate,
+    required int bakerRate,
+    required int tawaljiRate,
+  }) async {
+    if (kneaderRate < 0 || bakerRate < 0 || tawaljiRate < 0) {
+      throw ArgumentError('الأجر لا يكون سالباً');
+    }
+    await _db.update(
+      'days',
+      {
+        'kneader_rate': kneaderRate,
+        'baker_rate': bakerRate,
+        'tawalji_rate': tawaljiRate,
+        'updated_at': nowIso(),
+        'synced': 0,
+        'device_id': deviceId,
+      },
+      where: 'id = ?',
+      whereArgs: [dayId],
+    );
+  }
+
+  /// عدد عجنات اليوم الفعالة (بما فيها العجنة الإضافية إن وُجدت): أساس حساب
+  /// العمال.
+  Future<int> batchCount(String dayId) async {
+    final rows = await _db.rawQuery(
+      'SELECT COALESCE(SUM(batches), 0) AS total FROM kneading_batches '
+      'WHERE day_id = ? AND cancelled_at IS NULL',
+      [dayId],
+    );
+    return (rows.first['total']! as num).toInt();
+  }
+
   /// هل الإعدادات اللازمة لفتح يوم جديد مكتملة؟
   Future<bool> hasOpeningSettings() async => await _readOpeningSettings() != null;
 
@@ -209,6 +252,9 @@ class DayRepository {
       distributionPrice: distributionPrice,
       targetPerSack: target,
       batchSizeKg: batch,
+      kneaderRate: await settings.getInt(SettingKeys.kneaderRate) ?? 0,
+      bakerRate: await settings.getInt(SettingKeys.bakerRate) ?? 0,
+      tawaljiRate: await settings.getInt(SettingKeys.tawaljiRate) ?? 0,
     );
   }
 
@@ -318,10 +364,16 @@ class _OpeningSettings {
     required this.distributionPrice,
     required this.targetPerSack,
     required this.batchSizeKg,
+    required this.kneaderRate,
+    required this.bakerRate,
+    required this.tawaljiRate,
   });
 
   final int windowPrice;
   final int distributionPrice;
   final int targetPerSack;
   final double batchSizeKg;
+  final int kneaderRate;
+  final int bakerRate;
+  final int tawaljiRate;
 }

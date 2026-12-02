@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../app/app_controller.dart';
 import '../accounts/accounts_controller.dart';
 import '../accounts/accounts_screen.dart';
+import '../accounts/receipt_photos.dart';
 import '../common/day_widgets.dart';
 import '../distribution/distribution_controller.dart';
 import '../distribution/distribution_screen.dart';
@@ -30,6 +31,9 @@ class _HomeScreenState extends State<HomeScreen> {
   /// عدد الجوالات الذي كتبه الوكيل لكل يوم، يبقى ما دامت الشاشة الرئيسية حية
   /// فلا يضيع عند التنقل بين الأقسام.
   final Map<String, int> _plannedSacks = <String, int>{};
+
+  /// مفتاح الهيكل: لننتقل إلى الإنتاج بعد حفظ الإعدادات.
+  final GlobalKey<AppShellState> _shellKey = GlobalKey<AppShellState>();
 
   late final List<ShellTab> _tabs = <ShellTab>[
     ShellTab(
@@ -69,12 +73,16 @@ class _HomeScreenState extends State<HomeScreen> {
     ),
   ];
 
-  Future<void> _openSettings() {
-    return Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
+  /// يفتح الإعدادات؛ وإن حُفظت ينتقل التطبيق إلى شاشة الإنتاج مباشرة.
+  Future<void> _openSettings() async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
         builder: (_) => SettingsScreen(controller: widget.controller),
       ),
     );
+    if (saved == true && mounted) {
+      _shellKey.currentState?.selectTab(0);
+    }
   }
 
   // المتحكم يُنشأ مرة واحدة عند أول فتح للقسم، والشاشة تتخلص منه.
@@ -113,6 +121,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final controller = ExpensesController(
       days: widget.controller.days,
       expenses: widget.controller.expenses,
+      settings: widget.controller.settings,
     );
     return ShellPage(
       widget: ExpensesScreen(
@@ -149,6 +158,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return ShellPage(
       widget: AccountsScreen(
         controller: controller,
+        receipts: DeviceReceiptPhotos(),
         onOpenSettings: _openSettings,
       ),
       controller: controller,
@@ -158,6 +168,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     return AppShell(
+      key: _shellKey,
       tabs: _tabs,
       bakeryName: widget.controller.bakeryName ?? 'مخبزك',
       onSettings: _openSettings,

@@ -4,6 +4,7 @@ import 'package:makhbazak/data/models.dart';
 import 'package:makhbazak/data/remittance_repository.dart';
 import 'package:makhbazak/features/accounts/accounts_controller.dart';
 import 'package:makhbazak/features/accounts/accounts_screen.dart';
+import 'package:makhbazak/features/accounts/receipt_photos.dart';
 import 'package:makhbazak/features/production/production_controller.dart'
     show lockedDayMessage;
 
@@ -34,6 +35,7 @@ void main() {
   late FakeExpenses expenses;
   late FakeRemittances remittances;
   late FakeAccounts accounts;
+  late FakeReceiptPhotos receipts;
 
   /// يوم مفتوح بأرقام التصميم: 9,040 عيشة، 730 موزعة، مصروفات 245,000.
   DayRecord seedDesignDay({bool locked = false}) {
@@ -53,9 +55,10 @@ void main() {
     expenses = FakeExpenses();
     remittances = FakeRemittances();
     accounts = FakeAccounts(days);
+    receipts = FakeReceiptPhotos();
   });
 
-  Future<AccountsController> show(WidgetTester tester) async {
+  Future<AccountsController> show(WidgetTester tester, {FakeReceiptPhotos? receiptsFake}) async {
     final controller = AccountsController(
       days: days,
       distribution: distribution,
@@ -66,7 +69,11 @@ void main() {
     );
     await tester.pumpWidget(
       MaterialApp(
-        home: AccountsScreen(controller: controller, onOpenSettings: () async {}),
+        home: AccountsScreen(
+          controller: controller,
+          receipts: receiptsFake ?? receipts,
+          onOpenSettings: () async {},
+        ),
       ),
     );
     await settle(tester);
@@ -150,7 +157,7 @@ void main() {
 
     await tester.enterText(amountField(), '586000');
     await save(tester);
-    expect(find.text('تعذر الحفظ: اكتب رقم عملية التحويل'), findsOneWidget);
+    expect(find.text('تعذر الحفظ: اكتب رقم العملية أو أرفق صورة الإشعار'), findsOneWidget);
     expect(remittances.last, isNull);
 
     await tester.enterText(
@@ -347,7 +354,7 @@ void main() {
       await tester.enterText(amountField(), '600000');
       await save(tester);
 
-      expect(find.text('تعذر الحفظ: اكتب رقم عملية التحويل'), findsOneWidget);
+      expect(find.text('تعذر الحفظ: اكتب رقم العملية أو أرفق صورة الإشعار'), findsOneWidget);
       expect(remittances.last, isNull);
     });
   });
@@ -475,5 +482,184 @@ void main() {
 
     expect(find.text('توريدة اليوم للبنكجي'), findsOneWidget);
     expect(textOf(tester, 'bankaji-required'), '0');
+  });
+
+  group('صورة إشعار التحويل البنكي', () {
+    const photo = '/r/a.jpg';
+
+    Future<void> chooseBank(WidgetTester tester) async {
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('remit-method')),
+          matching: find.text('تحويل بنكي'),
+        ),
+      );
+      await settle(tester);
+    }
+
+    Future<void> tapKey(WidgetTester tester, String key) async {
+      await tester.tap(find.byKey(ValueKey<String>(key)));
+      await settle(tester);
+    }
+
+    testWidgets('أزرار الالتقاط والمعرض تظهر مع التحويل البنكي فقط', (tester) async {
+      useTallScreen(tester);
+      seedDesignDay();
+      await show(tester, receiptsFake: receipts);
+
+      expect(find.byKey(const ValueKey<String>('receipt-camera')), findsNothing);
+      expect(find.byKey(const ValueKey<String>('receipt-gallery')), findsNothing);
+
+      await chooseBank(tester);
+
+      expect(find.text('صورة الإشعار'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('receipt-camera')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('receipt-gallery')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('receipt-thumb')), findsNothing);
+    });
+
+    testWidgets('التقاط صورة: تظهر مصغّرتها، ويُحفظ التحويل بها بلا رقم عملية', (tester) async {
+      useTallScreen(tester);
+      seedDesignDay();
+      receipts.nextPath = photo;
+      await show(tester, receiptsFake: receipts);
+      await chooseBank(tester);
+
+      await tapKey(tester, 'receipt-camera');
+
+      expect(receipts.lastSource, ReceiptSource.camera);
+      expect(find.byKey(const ValueKey<String>('receipt-thumb')), findsOneWidget);
+      expect(textOf(tester, 'receipt-attached'), 'تم إرفاق الصورة');
+
+      await tester.enterText(amountField(), '586000');
+      await save(tester);
+
+      expect(remittances.last!.method, RemittanceMethod.bank);
+      expect(remittances.last!.receiptImagePath, photo);
+      expect(remittances.last!.referenceNo, isNull);
+      expect(textOf(tester, 'remit-ok'), 'تم حفظ التوريدة، وهي مطابقة للمطلوب.');
+    });
+
+    testWidgets('الاختيار من المعرض', (tester) async {
+      useTallScreen(tester);
+      seedDesignDay();
+      receipts.nextPath = photo;
+      await show(tester, receiptsFake: receipts);
+      await chooseBank(tester);
+
+      await tapKey(tester, 'receipt-gallery');
+
+      expect(receipts.lastSource, ReceiptSource.gallery);
+      expect(find.byKey(const ValueKey<String>('receipt-thumb')), findsOneWidget);
+    });
+
+    testWidgets('إلغاء الاختيار لا يرفق شيئاً', (tester) async {
+      useTallScreen(tester);
+      seedDesignDay();
+      receipts.nextPath = null;
+      await show(tester, receiptsFake: receipts);
+      await chooseBank(tester);
+
+      await tapKey(tester, 'receipt-camera');
+
+      expect(receipts.pickCount, 1);
+      expect(find.byKey(const ValueKey<String>('receipt-thumb')), findsNothing);
+    });
+
+    testWidgets('فشل الالتقاط (كاميرا غير متاحة): رسالة ولا إرفاق', (tester) async {
+      useTallScreen(tester);
+      seedDesignDay();
+      receipts.failWith = StateError('no camera');
+      await show(tester, receiptsFake: receipts);
+      await chooseBank(tester);
+
+      await tapKey(tester, 'receipt-camera');
+
+      expect(find.textContaining('تعذر إرفاق الصورة'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('receipt-thumb')), findsNothing);
+    });
+
+    testWidgets('إزالة الصورة ثم الحفظ بلا رقم عملية يُرفض', (tester) async {
+      useTallScreen(tester);
+      seedDesignDay();
+      receipts.nextPath = photo;
+      await show(tester, receiptsFake: receipts);
+      await chooseBank(tester);
+      await tapKey(tester, 'receipt-camera');
+
+      await tapKey(tester, 'receipt-remove');
+      expect(find.byKey(const ValueKey<String>('receipt-thumb')), findsNothing);
+
+      await tester.enterText(amountField(), '586000');
+      await save(tester);
+
+      expect(find.text('تعذر الحفظ: اكتب رقم العملية أو أرفق صورة الإشعار'), findsOneWidget);
+      expect(remittances.last, isNull);
+    });
+
+    testWidgets('الرجوع إلى النقد: الحفظ لا يحمل الصورة', (tester) async {
+      useTallScreen(tester);
+      seedDesignDay();
+      receipts.nextPath = photo;
+      await show(tester, receiptsFake: receipts);
+      await chooseBank(tester);
+      await tapKey(tester, 'receipt-camera');
+
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('remit-method')),
+          matching: find.text('نقداً'),
+        ),
+      );
+      await settle(tester);
+      await tester.enterText(amountField(), '586000');
+      await save(tester);
+
+      expect(remittances.last!.method, RemittanceMethod.cash);
+      expect(remittances.last!.receiptImagePath, isNull);
+    });
+
+    testWidgets('التوريدة المحفوظة بصورة تظهر مصغّرتها، والضغط يكبّرها', (tester) async {
+      useTallScreen(tester);
+      final day = seedDesignDay();
+      remittances.seed(
+        day.id,
+        RemittanceRole.bankaji,
+        586000,
+        method: RemittanceMethod.bank,
+        receiptImagePath: photo,
+      );
+      await show(tester, receiptsFake: receipts);
+
+      expect(find.byKey(const ValueKey<String>('receipt-thumb')), findsOneWidget);
+      expect(textOf(tester, 'receipt-attached'), 'تم إرفاق الصورة');
+
+      await tapKey(tester, 'receipt-thumb');
+      expect(find.byKey(const ValueKey<String>('receipt-image-$photo-full')), findsOneWidget);
+
+      await tapKey(tester, 'receipt-close');
+      expect(find.byKey(const ValueKey<String>('receipt-image-$photo-full')), findsNothing);
+    });
+
+    testWidgets('اليوم المقفل: الصورة للعرض فقط بلا أزرار التقاط', (tester) async {
+      useTallScreen(tester);
+      final day = seedDesignDay(locked: true);
+      remittances.seed(
+        day.id,
+        RemittanceRole.bankaji,
+        586000,
+        method: RemittanceMethod.bank,
+        receiptImagePath: photo,
+      );
+      await show(tester, receiptsFake: receipts);
+
+      expect(find.text('تحويل بنكي'), findsOneWidget);
+      expect(textOf(tester, 'receipt-attached'), 'صورة الإشعار مرفقة');
+      expect(find.byKey(const ValueKey<String>('receipt-camera')), findsNothing);
+      expect(find.byKey(const ValueKey<String>('receipt-remove')), findsNothing);
+
+      await tapKey(tester, 'receipt-thumb');
+      expect(find.byKey(const ValueKey<String>('receipt-image-$photo-full')), findsOneWidget);
+    });
   });
 }

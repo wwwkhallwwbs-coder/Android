@@ -9,6 +9,11 @@ abstract final class SettingKeys {
   static const String targetPerSack = 'target_per_sack';
   static const String batchSizeKg = 'batch_size_kg';
   static const String sackSizeKg = 'sack_size_kg';
+
+  /// أجر العجنة الواحدة لكل عجان، وللفران، وللطاولجي (تُنسخ إلى اليوم عند فتحه).
+  static const String kneaderRate = 'kneader_rate';
+  static const String bakerRate = 'baker_rate';
+  static const String tawaljiRate = 'tawalji_rate';
 }
 
 /// إعدادات مخبز واحد. القيم نصوص في القاعدة، وتُحوَّل هنا.

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/accounting.dart';
 import '../../core/labels_ar.dart';
 import '../../core/numbers.dart';
 import '../../data/expense_repository.dart' show maxExpenseNameLength;
@@ -90,6 +91,26 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     );
   }
 
+  Future<void> _openWorkers(DayRecord day) {
+    final controller = widget.controller;
+    return showDialog<void>(
+      context: context,
+      builder: (_) => _WorkersDialog(
+        kneader: day.kneaderRate,
+        baker: day.bakerRate,
+        tawalji: day.tawaljiRate,
+        note: controller.isToday
+            ? 'أجور اليوم الحالي تنتقل أيضاً إلى الأيام القادمة.'
+            : 'تغيير في يوم سابق: يخص هذا اليوم وحده.',
+        onSave: (kneader, baker, tawalji) => controller.updateWorkerRates(
+          kneaderRate: kneader,
+          bakerRate: baker,
+          tawaljiRate: tawalji,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
@@ -156,11 +177,17 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
             totalKey: const ValueKey<String>('fixed-total'),
             total: totals.fixed,
             rows: controller.fixed,
-            emptyText: 'لا بنود ثابتة',
+            emptyText: 'لا بنود ثابتة أخرى',
             addLabel: 'إضافة بند ثابت',
             locked: day.isLocked,
             onAdd: () => _openItem(ExpenseKind.fixed),
             onEdit: (row) => _openItem(ExpenseKind.fixed, row),
+            leading: _WorkersRow(
+              batches: controller.batches,
+              perBatch: controller.workersPerBatch,
+              total: controller.workersPay,
+              onTap: day.isLocked ? null : () => _openWorkers(day),
+            ),
           ),
           const SizedBox(height: 12),
           _SectionCard(
@@ -209,6 +236,7 @@ class _SectionCard extends StatelessWidget {
     required this.onAdd,
     required this.onEdit,
     this.footer,
+    this.leading,
   });
 
   final String title;
@@ -221,6 +249,9 @@ class _SectionCard extends StatelessWidget {
   final VoidCallback onAdd;
   final void Function(ExpenseRow row) onEdit;
   final Widget? footer;
+
+  /// بند تلقائي يسبق البنود (حساب العمال في الثابتة).
+  final Widget? leading;
 
   @override
   Widget build(BuildContext context) {
@@ -240,6 +271,7 @@ class _SectionCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
+          if (leading != null) leading!,
           if (rows.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 14),
@@ -317,6 +349,208 @@ class _ItemRow extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// «حساب العمال»: بند ثابت تلقائي = عدد العجنات × أجر عمال العجنة الواحدة.
+/// الضغط عليه (في اليوم المفتوح) يفتح أجور العجنة لتعديلها.
+class _WorkersRow extends StatelessWidget {
+  const _WorkersRow({
+    required this.batches,
+    required this.perBatch,
+    required this.total,
+    required this.onTap,
+  });
+
+  final int batches;
+  final int perBatch;
+  final int total;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final caption = perBatch == 0
+        ? 'لم تُحدَّد أجور العمال بعد${onTap == null ? '' : ': اضغط لتحديدها'}'
+        : '${formatThousands(batches)} عجنة × ${formatThousands(perBatch)}';
+    return InkWell(
+      key: const ValueKey<String>('workers-row'),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 2),
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: Color(0xFFEDF0EE))),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'حساب العمال',
+                    style: TextStyle(fontSize: 14, color: textPrimary),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    caption,
+                    key: const ValueKey<String>('workers-caption'),
+                    style: const TextStyle(fontSize: 12, color: textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            _Amount(
+              formatThousands(total),
+              key: const ValueKey<String>('workers-total'),
+              size: 14,
+            ),
+            if (onTap != null) ...[
+              const SizedBox(width: 6),
+              const Icon(Icons.edit_outlined, size: 16, color: textSecondary),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// نافذة أجور عمال العجنة الواحدة: عجان (لكل واحد من العجانين) وفران وطاولجي.
+class _WorkersDialog extends StatefulWidget {
+  const _WorkersDialog({
+    required this.kneader,
+    required this.baker,
+    required this.tawalji,
+    required this.note,
+    required this.onSave,
+  });
+
+  final int kneader;
+  final int baker;
+  final int tawalji;
+  final String note;
+
+  /// يرجع رسالة المشكلة أو null عند النجاح.
+  final Future<String?> Function(int kneader, int baker, int tawalji) onSave;
+
+  @override
+  State<_WorkersDialog> createState() => _WorkersDialogState();
+}
+
+class _WorkersDialogState extends State<_WorkersDialog> {
+  late final TextEditingController _kneader = TextEditingController(
+    text: widget.kneader == 0 ? '' : '${widget.kneader}',
+  );
+  late final TextEditingController _baker = TextEditingController(
+    text: widget.baker == 0 ? '' : '${widget.baker}',
+  );
+  late final TextEditingController _tawalji = TextEditingController(
+    text: widget.tawalji == 0 ? '' : '${widget.tawalji}',
+  );
+  String? _problem;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _kneader.dispose();
+    _baker.dispose();
+    _tawalji.dispose();
+    super.dispose();
+  }
+
+  /// الخانة الفارغة صفر، وغير الرقم null.
+  int? _rate(TextEditingController controller) =>
+      controller.text.trim().isEmpty ? 0 : parseWholeNumber(controller.text);
+
+  Future<void> _save() async {
+    if (_busy) {
+      return;
+    }
+    final kneader = _rate(_kneader);
+    final baker = _rate(_baker);
+    final tawalji = _rate(_tawalji);
+    if (kneader == null || baker == null || tawalji == null) {
+      setState(() => _problem = 'اكتب الأجور بالأرقام');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
+    final result = await widget.onSave(kneader, baker, tawalji);
+    if (!mounted) {
+      return;
+    }
+    if (result == null) {
+      Navigator.of(context).pop();
+    } else {
+      setState(() {
+        _busy = false;
+        _problem = result;
+      });
+    }
+  }
+
+  Widget _field(String key, TextEditingController controller, String label) {
+    return TextField(
+      key: ValueKey<String>(key),
+      controller: controller,
+      keyboardType: TextInputType.number,
+      onChanged: (_) => setState(() {}),
+      decoration: InputDecoration(labelText: label, suffixText: 'جنيه'),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final perBatch = workersPayPerBatch(
+      kneaderRate: _rate(_kneader) ?? 0,
+      bakerRate: _rate(_baker) ?? 0,
+      tawaljiRate: _rate(_tawalji) ?? 0,
+    );
+    return AlertDialog(
+      title: const Text('أجور عمال العجنة الواحدة'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _field('workers-kneader', _kneader, 'أجر العجان (لكل عجان، وهما اثنان)'),
+            const SizedBox(height: 8),
+            _field('workers-baker', _baker, 'أجر الفران'),
+            const SizedBox(height: 8),
+            _field('workers-tawalji', _tawalji, 'أجر الطاولجي'),
+            const SizedBox(height: 10),
+            Text(
+              'مجموع عمال العجنة الواحدة: ${formatThousands(perBatch)} جنيه',
+              key: const ValueKey<String>('workers-dialog-total'),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+            ),
+            if (_problem != null) ...[
+              const SizedBox(height: 10),
+              Text(_problem!, style: const TextStyle(color: dangerColor)),
+            ],
+            const SizedBox(height: 10),
+            Text(
+              widget.note,
+              style: const TextStyle(fontSize: 12, color: textSecondary),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: const Text('إلغاء'),
+        ),
+        FilledButton(
+          key: const ValueKey<String>('workers-save'),
+          onPressed: _busy ? null : _save,
+          child: const Text('حفظ'),
+        ),
+      ],
     );
   }
 }

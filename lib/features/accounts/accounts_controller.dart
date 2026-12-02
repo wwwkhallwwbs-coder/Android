@@ -184,17 +184,20 @@ class AccountsController extends ChangeNotifier implements DayScreenController {
     });
   }
 
-  /// يسجّل توريدة البنكجي لليوم المعروض. التحويل البنكي يحتاج [referenceNo].
+  /// يسجّل توريدة البنكجي لليوم المعروض. التحويل البنكي يحتاج [referenceNo] أو
+  /// صورة إشعار [receiptImagePath].
   Future<void> saveBankajiRemittance({
     required int amount,
     required RemittanceMethod method,
     String? referenceNo,
+    String? receiptImagePath,
   }) {
     return saveRemittance(
       RemittanceRole.bankaji,
       amount: amount,
       method: method,
       referenceNo: referenceNo,
+      receiptImagePath: receiptImagePath,
     );
   }
 
@@ -204,6 +207,7 @@ class AccountsController extends ChangeNotifier implements DayScreenController {
     required int amount,
     required RemittanceMethod method,
     String? referenceNo,
+    String? receiptImagePath,
   }) {
     return _enqueue(() async {
       final current = day;
@@ -221,6 +225,7 @@ class AccountsController extends ChangeNotifier implements DayScreenController {
             amount: amount,
             method: method,
             referenceNo: referenceNo,
+            receiptImagePath: receiptImagePath,
           );
           await _refresh();
           error = null;
@@ -319,10 +324,17 @@ class AccountsController extends ChangeNotifier implements DayScreenController {
           for (final item in items)
             if (item.kind == kind) item.amount,
         ];
+    final workers = computeWorkersPay(
+      batches: await _days.batchCount(found.id),
+      kneaderRate: found.kneaderRate,
+      bakerRate: found.bakerRate,
+      tawaljiRate: found.tawaljiRate,
+    );
     final totals = summarizeExpenses(
       fixed: amounts(ExpenseKind.fixed),
       variable: amounts(ExpenseKind.variable),
       personal: amounts(ExpenseKind.personal),
+      workersPay: workers,
     );
     final bankajiSaved = await _remittances.forDay(found.id, RemittanceRole.bankaji);
     final agentSaved = await _remittances.forDay(found.id, RemittanceRole.agent);

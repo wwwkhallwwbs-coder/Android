@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../../app/app_controller.dart';
+import '../../core/accounting.dart';
+import '../../core/labels_ar.dart';
 import '../../core/numbers.dart';
 import '../../data/settings_repository.dart';
 
-/// الإعدادات: الأسعار والمستهدف وحجم العجنة والجوال.
-/// تسري على الأيام الجديدة فقط، فكل يوم يحتفظ بالأسعار التي فُتح بها.
+/// الإعدادات: الأسعار والمستهدف وحجم العجنة والجوال وأجور العمال.
+/// تسري على الأيام الجديدة فقط، فكل يوم يحتفظ بالأسعار والأجور التي فُتح بها.
+///
+/// «حفظ» ينجح فيُغلق الإعدادات ويرجع `true` ليفتح التطبيق شاشة الإنتاج مباشرة.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, required this.controller});
 
@@ -19,6 +23,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final TextEditingController _window = TextEditingController();
   final TextEditingController _distribution = TextEditingController();
   final TextEditingController _target = TextEditingController();
+  final TextEditingController _kneader = TextEditingController();
+  final TextEditingController _baker = TextEditingController();
+  final TextEditingController _tawalji = TextEditingController();
   double _batchKg = 50;
   double _sackKg = 50;
   bool _loading = true;
@@ -36,6 +43,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _window.dispose();
     _distribution.dispose();
     _target.dispose();
+    _kneader.dispose();
+    _baker.dispose();
+    _tawalji.dispose();
     super.dispose();
   }
 
@@ -46,6 +56,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final target = await settings.getInt(SettingKeys.targetPerSack);
     final batch = await settings.getDouble(SettingKeys.batchSizeKg);
     final sack = await settings.getDouble(SettingKeys.sackSizeKg);
+    final kneader = await settings.getInt(SettingKeys.kneaderRate);
+    final baker = await settings.getInt(SettingKeys.bakerRate);
+    final tawalji = await settings.getInt(SettingKeys.tawaljiRate);
     if (!mounted) {
       return;
     }
@@ -55,9 +68,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _target.text = target?.toString() ?? '';
       _batchKg = batch ?? 50;
       _sackKg = sack ?? 50;
+      _kneader.text = kneader?.toString() ?? '';
+      _baker.text = baker?.toString() ?? '';
+      _tawalji.text = tawalji?.toString() ?? '';
       _loading = false;
     });
   }
+
+  /// أجر مكتوب: الخانة الفارغة صفر، وغير الرقم null.
+  int? _rate(TextEditingController controller) =>
+      controller.text.trim().isEmpty ? 0 : parseWholeNumber(controller.text);
 
   Future<void> _save() async {
     final window = parseWholeNumber(_window.text);
@@ -69,6 +89,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
     if (target == null || target <= 0) {
       setState(() => _error = 'اكتب المستهدف للجوال بعدد أكبر من صفر');
+      return;
+    }
+    final kneader = _rate(_kneader);
+    final baker = _rate(_baker);
+    final tawalji = _rate(_tawalji);
+    if (kneader == null || baker == null || tawalji == null) {
+      setState(() => _error = 'اكتب أجور العمال بأرقام صحيحة (أو اتركها فارغة)');
       return;
     }
     setState(() {
@@ -83,11 +110,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await settings.set(SettingKeys.targetPerSack, target);
       await settings.set(SettingKeys.batchSizeKg, _batchKg);
       await settings.set(SettingKeys.sackSizeKg, _sackKg);
+      await settings.set(SettingKeys.kneaderRate, kneader);
+      await settings.set(SettingKeys.bakerRate, baker);
+      await settings.set(SettingKeys.tawaljiRate, tawalji);
       if (!mounted) {
         return;
       }
-      setState(() => _saving = false);
       messenger.showSnackBar(const SnackBar(content: Text('تم حفظ الإعدادات')));
+      Navigator.of(context).pop(true);
     } on Object catch (error) {
       if (mounted) {
         setState(() {
@@ -98,10 +128,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Widget _numberField(TextEditingController controller, String label, String suffix) {
+  Widget _numberField(
+    TextEditingController controller,
+    String label,
+    String suffix, {
+    Key? fieldKey,
+    bool refresh = false,
+  }) {
     return TextField(
+      key: fieldKey,
       controller: controller,
       keyboardType: TextInputType.number,
+      onChanged: refresh ? (_) => setState(() {}) : null,
       decoration: InputDecoration(
         labelText: label,
         suffixText: suffix,
@@ -113,6 +151,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final perBatch = workersPayPerBatch(
+      kneaderRate: _rate(_kneader) ?? 0,
+      bakerRate: _rate(_baker) ?? 0,
+      tawaljiRate: _rate(_tawalji) ?? 0,
+    );
     return Scaffold(
       appBar: AppBar(title: const Text('الإعدادات')),
       body: SafeArea(
@@ -154,6 +197,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     selected: {_sackKg},
                     onSelectionChanged: (selection) =>
                         setState(() => _sackKg = selection.first),
+                  ),
+                  const SizedBox(height: 24),
+                  Text('أجور العمال', style: theme.textTheme.titleSmall),
+                  const SizedBox(height: 4),
+                  Text(
+                    'في كل عجنة 4 عمال: عجانان وفران وطاولجي. اكتب أجر العجنة الواحدة '
+                    'لكل عامل، ويظهر «حساب العمال» في المصروفات الثابتة = عدد العجنات '
+                    '× مجموع الأجور.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 12),
+                  _numberField(
+                    _kneader,
+                    'أجر العجان في العجنة الواحدة (لكل عجان)',
+                    'جنيه',
+                    fieldKey: const ValueKey<String>('kneader-rate'),
+                    refresh: true,
+                  ),
+                  const SizedBox(height: 12),
+                  _numberField(
+                    _baker,
+                    'أجر الفران في العجنة الواحدة',
+                    'جنيه',
+                    fieldKey: const ValueKey<String>('baker-rate'),
+                    refresh: true,
+                  ),
+                  const SizedBox(height: 12),
+                  _numberField(
+                    _tawalji,
+                    'أجر الطاولجي في العجنة الواحدة',
+                    'جنيه',
+                    fieldKey: const ValueKey<String>('tawalji-rate'),
+                    refresh: true,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'مجموع عمال العجنة الواحدة (عجانان + فران + طاولجي): '
+                    '${formatThousands(perBatch)} جنيه',
+                    key: const ValueKey<String>('workers-per-batch'),
+                    style: theme.textTheme.titleSmall,
                   ),
                   if (_error != null) ...[
                     const SizedBox(height: 16),

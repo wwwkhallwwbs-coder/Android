@@ -161,6 +161,39 @@ def test_bank_remittance_needs_reference():
     db.execute("INSERT INTO remittances(id,day_id,role,amount,method) VALUES('r','d1','bankaji',1,'cash')")
 
 
+def test_bank_remittance_accepts_receipt_image_instead_of_reference():
+    # 0.9.0: يكفي رقم العملية أو صورة الإشعار، ويُرفض التحويل بلا أي منهما.
+    db = fresh()
+    add_day(db)
+    db.execute(
+        "INSERT INTO remittances(id,day_id,role,amount,method,receipt_image_path) "
+        "VALUES('r1','d1','bankaji',1,'bank','receipts/r1.jpg')"
+    )
+    db.execute(
+        "INSERT INTO remittances(id,day_id,role,amount,method,reference_no) "
+        "VALUES('r2','d1','agent',1,'bank','TX-1')"
+    )
+    blocked(db, "INSERT INTO remittances(id,day_id,role,amount,method) VALUES('r3','d1','agent',2,'bank')")
+
+
+def test_workers_pay_rates_per_day_and_equation():
+    # 0.9.0: أجور العمال بالعجنة تُنسخ من الإعدادات إلى اليوم (صفر افتراضياً، ولا تقبل سالباً).
+    db = fresh()
+    add_day(db)
+    assert db.execute("SELECT kneader_rate,baker_rate,tawalji_rate FROM days WHERE id='d1'").fetchone() == (0, 0, 0)
+    db.execute("UPDATE days SET kneader_rate=1000, baker_rate=1500, tawalji_rate=1000 WHERE id='d1'")
+    blocked(db, "UPDATE days SET kneader_rate=-1 WHERE id='d1'")
+    kneader, baker, tawalji = db.execute("SELECT kneader_rate,baker_rate,tawalji_rate FROM days WHERE id='d1'").fetchone()
+    # 2 عجانين + فران + طاولجي لكل عجنة (lib/core/accounting.dart: computeWorkersPay)
+    per_batch = 2 * kneader + baker + tawalji
+    assert per_batch == 4500 and 6 * per_batch == 27000
+    # أجور العمال ضمن المصروفات الثابتة فتنقص حساب البنكجي: 831000 - (220000 + 27000 + 25000) = 559000
+    assert 831000 - (220000 + 6 * per_batch + 25000) == 559000
+    # بعد قفل اليوم لا يتغير شيء (الأجور جزء من لقطة اليوم)
+    db.execute("UPDATE days SET status='locked', locked_at='t' WHERE id='d1'")
+    blocked(db, "UPDATE days SET baker_rate=1 WHERE id='d1'")
+
+
 def test_locked_day_is_frozen():
     db = fresh()
     add_day(db)

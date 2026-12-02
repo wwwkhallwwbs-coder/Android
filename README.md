@@ -39,6 +39,8 @@ test/                       اختبارات Dart (أرقام المواصفة �
 tools/verify_schema.py      فحص المخطط على SQLite حقيقية
 tools/activation.py         إصدار رموز التفعيل (للمصمم فقط)
 tools/verify_activation.py  اختبارات رمز التفعيل
+tools/activation_generator.html  مولّد رموز التفعيل في المتصفح (للمصمم فقط)
+tools/verify_activation_web.js   اختبار المولّد مقابل بايثون (node)
 docs/                       المواصفة والتصميم والقرارات المعمارية
 .github/workflows/          البناء التلقائي لـ APK
 ```

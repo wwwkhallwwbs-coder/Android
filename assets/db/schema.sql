@@ -107,7 +107,8 @@ CREATE TABLE sync_conflicts (
 
 -- ───────── اليوم وإنتاجه ─────────
 
--- الأسعار والمستهدف تُنسخ إلى اليوم عند إنشائه، فلا يتغير حساب يوم قديم إذا تغيّر السعر
+-- الأسعار والمستهدف وأجور العمال (للعجنة الواحدة: عجان وفران وطاولجي) تُنسخ إلى اليوم عند إنشائه،
+-- فلا يتغير حساب يوم قديم إذا تغيّر السعر أو الأجر
 CREATE TABLE days (
   id TEXT PRIMARY KEY,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
@@ -122,6 +123,9 @@ CREATE TABLE days (
   distribution_price INTEGER NOT NULL CHECK (distribution_price >= 0),
   target_per_sack INTEGER NOT NULL CHECK (target_per_sack > 0),
   batch_size_kg REAL NOT NULL CHECK (batch_size_kg IN (37.5, 50)),
+  kneader_rate INTEGER NOT NULL DEFAULT 0 CHECK (kneader_rate >= 0),
+  baker_rate INTEGER NOT NULL DEFAULT 0 CHECK (baker_rate >= 0),
+  tawalji_rate INTEGER NOT NULL DEFAULT 0 CHECK (tawalji_rate >= 0),
   locked_at TEXT,
   UNIQUE (bakery_id, date)
 );

@@ -8,6 +8,7 @@ import '../../data/remittance_repository.dart';
 import '../common/day_widgets.dart';
 import '../production/production_controller.dart' show lockedDayMessage;
 import 'accounts_controller.dart';
+import 'receipt_photos.dart';
 
 /// قسم «الحساب»، حسب التصميم المعتمد:
 /// - حساب البنكجي (إيراد الشباك − المصروفات العامة) وتوريدته وتنبيه فرقها.
@@ -20,10 +21,14 @@ class AccountsScreen extends StatefulWidget {
   const AccountsScreen({
     super.key,
     required this.controller,
+    required this.receipts,
     required this.onOpenSettings,
   });
 
   final AccountsController controller;
+
+  /// صور إشعارات التحويل البنكي (التقاطها وعرضها).
+  final ReceiptPhotos receipts;
 
   /// يفتح شاشة الإعدادات (عند عدم اكتمال الأسعار).
   final Future<void> Function() onOpenSettings;
@@ -145,9 +150,11 @@ class _AccountsScreenState extends State<AccountsScreen> {
               key: ValueKey<String>(
                 'remit-bankaji-${controller.date}-${controller.remittance?.amount}-'
                 '${controller.remittance?.method.name}-'
-                '${controller.remittance?.referenceNo}',
+                '${controller.remittance?.referenceNo}-'
+                '${controller.remittance?.receiptImagePath}',
               ),
               controller: controller,
+              receipts: widget.receipts,
               role: RemittanceRole.bankaji,
               bankaji: bankaji,
               account: account,
@@ -160,9 +167,11 @@ class _AccountsScreenState extends State<AccountsScreen> {
               key: ValueKey<String>(
                 'remit-agent-${controller.date}-${controller.agentRemittance?.amount}-'
                 '${controller.agentRemittance?.method.name}-'
-                '${controller.agentRemittance?.referenceNo}',
+                '${controller.agentRemittance?.referenceNo}-'
+                '${controller.agentRemittance?.receiptImagePath}',
               ),
               controller: controller,
+              receipts: widget.receipts,
               role: RemittanceRole.agent,
               bankaji: bankaji,
               account: account,
@@ -348,6 +357,7 @@ class _RemittanceCard extends StatefulWidget {
   const _RemittanceCard({
     super.key,
     required this.controller,
+    required this.receipts,
     required this.role,
     required this.bankaji,
     required this.account,
@@ -355,6 +365,7 @@ class _RemittanceCard extends StatefulWidget {
   });
 
   final AccountsController controller;
+  final ReceiptPhotos receipts;
   final RemittanceRole role;
   final BankajiAccount bankaji;
   final DayAccount account;
@@ -371,6 +382,9 @@ class _RemittanceCardState extends State<_RemittanceCard> {
   late final TextEditingController _reference;
   late RemittanceMethod _method;
 
+  /// مسار صورة إشعار التحويل المرفقة، أو null.
+  String? _receipt;
+
   /// رسالة فحص محلي (مبلغ فارغ أو غير صالح).
   String? _problem;
 
@@ -383,6 +397,7 @@ class _RemittanceCardState extends State<_RemittanceCard> {
     _amount = TextEditingController(text: saved == null ? '' : saved.amount.toString());
     _reference = TextEditingController(text: saved?.referenceNo ?? '');
     _method = saved?.method ?? RemittanceMethod.cash;
+    _receipt = saved?.receiptImagePath;
   }
 
   @override
@@ -405,6 +420,59 @@ class _RemittanceCardState extends State<_RemittanceCard> {
       amount: amount,
       method: _method,
       referenceNo: _reference.text,
+      receiptImagePath: _method == RemittanceMethod.bank ? _receipt : null,
+    );
+  }
+
+  /// يلتقط صورة الإشعار أو يختارها، وأي فشل (كاميرا غير متاحة مثلاً) يظهر برسالة.
+  Future<void> _pickReceipt(ReceiptSource source) async {
+    try {
+      final path = await widget.receipts.pick(source);
+      if (path != null && mounted) {
+        setState(() {
+          _receipt = path;
+          _problem = null;
+        });
+      }
+    } on Object catch (e) {
+      if (mounted) {
+        setState(() => _problem = 'تعذر إرفاق الصورة: $e');
+      }
+    }
+  }
+
+  /// يعرض الصورة كبيرة (تكبير بالأصابع).
+  void _previewReceipt(String path) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: InteractiveViewer(child: widget.receipts.image(path)),
+            ),
+            TextButton(
+              key: const ValueKey<String>('receipt-close'),
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('إغلاق'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// مصغّرة الصورة المرفقة، والضغط عليها يكبّرها.
+  Widget _thumb(String path) {
+    return InkWell(
+      key: const ValueKey<String>('receipt-thumb'),
+      onTap: () => _previewReceipt(path),
+      borderRadius: BorderRadius.circular(10),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: widget.receipts.image(path, size: 72),
+      ),
     );
   }
 
@@ -458,10 +526,26 @@ class _RemittanceCardState extends State<_RemittanceCard> {
         ),
         Text(
           saved.method == RemittanceMethod.bank
-              ? 'تحويل بنكي · رقم العملية ${saved.referenceNo ?? ''}'
+              ? 'تحويل بنكي${(saved.referenceNo ?? '').isEmpty ? '' : ' · رقم العملية ${saved.referenceNo}'}'
               : 'نقداً',
           style: const TextStyle(fontSize: 13, color: textSecondary),
         ),
+        if (saved.receiptImagePath != null) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              _thumb(saved.receiptImagePath!),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Text(
+                  'صورة الإشعار مرفقة',
+                  key: ValueKey<String>('receipt-attached'),
+                  style: TextStyle(fontSize: 13, color: textSecondary),
+                ),
+              ),
+            ],
+          ),
+        ],
       ],
     );
   }
@@ -518,9 +602,58 @@ class _RemittanceCardState extends State<_RemittanceCard> {
             style: const TextStyle(fontSize: 16),
             decoration: boxDecoration(hint: 'رقم عملية التحويل').copyWith(counterText: ''),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 12),
           const Text(
-            'إرفاق صورة الإشعار يُضاف في نسخة لاحقة.',
+            'صورة الإشعار',
+            style: TextStyle(fontSize: 14, color: textPrimary),
+          ),
+          const SizedBox(height: 6),
+          if (_receipt != null) ...[
+            Row(
+              children: [
+                _thumb(_receipt!),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Text(
+                    'تم إرفاق الصورة',
+                    key: ValueKey<String>('receipt-attached'),
+                    style: TextStyle(fontSize: 13, color: textPrimary),
+                  ),
+                ),
+                TextButton(
+                  key: const ValueKey<String>('receipt-remove'),
+                  onPressed: () => setState(() => _receipt = null),
+                  style: TextButton.styleFrom(foregroundColor: dangerColor),
+                  child: const Text('إزالة'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const ValueKey<String>('receipt-camera'),
+                  onPressed: () => _pickReceipt(ReceiptSource.camera),
+                  icon: const Icon(Icons.photo_camera_outlined),
+                  label: Text(_receipt == null ? 'التقاط صورة' : 'صورة جديدة'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const ValueKey<String>('receipt-gallery'),
+                  onPressed: () => _pickReceipt(ReceiptSource.gallery),
+                  icon: const Icon(Icons.photo_library_outlined),
+                  label: const Text('من المعرض'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'اكتب رقم العملية أو أرفق صورة الإشعار (يكفي أحدهما).',
             style: TextStyle(fontSize: 12, color: textSecondary),
           ),
         ],

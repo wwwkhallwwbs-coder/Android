@@ -116,6 +116,49 @@ void main() {
     expect(saved.referenceNo, 'TX-1001');
   });
 
+  test('تحويل بنكي بصورة إشعار فقط: يُقبل وتُحفظ الصورة', () async {
+    final day = await openDay('2026-11-21');
+    await remittances.save(
+      day.id,
+      RemittanceRole.bankaji,
+      amount: 586000,
+      method: RemittanceMethod.bank,
+      receiptImagePath: '/data/receipts/a.jpg',
+    );
+
+    final saved = await remittances.forDay(day.id, RemittanceRole.bankaji);
+    expect(saved!.method, RemittanceMethod.bank);
+    expect(saved.referenceNo, isNull);
+    expect(saved.receiptImagePath, '/data/receipts/a.jpg');
+  });
+
+  test('تحويل بنكي برقم وصورة معاً: يُحفظان، والنقد يمسحهما', () async {
+    final day = await openDay('2026-11-21');
+    await remittances.save(
+      day.id,
+      RemittanceRole.agent,
+      amount: 100,
+      method: RemittanceMethod.bank,
+      referenceNo: 'B7',
+      receiptImagePath: '/data/receipts/b.jpg',
+    );
+    var saved = await remittances.forDay(day.id, RemittanceRole.agent);
+    expect(saved!.referenceNo, 'B7');
+    expect(saved.receiptImagePath, '/data/receipts/b.jpg');
+
+    await remittances.save(
+      day.id,
+      RemittanceRole.agent,
+      amount: 100,
+      method: RemittanceMethod.cash,
+      referenceNo: 'B7',
+      receiptImagePath: '/data/receipts/b.jpg',
+    );
+    saved = await remittances.forDay(day.id, RemittanceRole.agent);
+    expect(saved!.referenceNo, isNull);
+    expect(saved.receiptImagePath, isNull);
+  });
+
   test('التعديل يحدّث الصف نفسه، والنقد يمسح رقم العملية', () async {
     final day = await openDay('2026-11-21');
     await remittances.save(
