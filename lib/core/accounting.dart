@@ -382,3 +382,107 @@ double stockClosing({
 }) {
   return opening + incoming - outgoing - used;
 }
+
+/// أرقام يوم مقفل تدخل في حساب الشهر: العيش الكلي ولقطة الحساب المحفوظة.
+class DayFigures {
+  const DayFigures({required this.totalLoaves, required this.account});
+
+  final int totalLoaves;
+  final DayAccount account;
+}
+
+/// حساب الشهر: مجاميع لقطات الأيام **المقفلة** في الشهر (طلب المستخدم: الحساب
+/// الشهري يُبنى من الحسابات اليومية بعد التوريدات).
+///
+/// الأيام المفتوحة لا تدخل فيه. أما رصيد الوكيل فيمتد عبر الأيام: يبدأ بالمرحَّل من
+/// قبل أول يوم مقفل في الشهر، وينتهي بالمرحَّل من آخر يوم مقفل.
+class MonthAccount {
+  const MonthAccount({
+    required this.days,
+    required this.totalLoaves,
+    required this.windowRevenue,
+    required this.distributionTotal,
+    required this.generalExpenses,
+    required this.bankajiRequired,
+    required this.bankajiRemitted,
+    required this.bankajiDiff,
+    required this.agentPersonalExpenses,
+    required this.agentRemitted,
+    required this.agentOpeningCarry,
+    required this.agentCarryOut,
+  });
+
+  /// عدد الأيام المقفلة.
+  final int days;
+
+  final int totalLoaves;
+  final int windowRevenue;
+  final int distributionTotal;
+  final int generalExpenses;
+
+  /// مجموع «حساب البنكجي» اليومي = إيراد الشباك − المصروفات العامة للشهر.
+  final int bankajiRequired;
+
+  final int bankajiRemitted;
+
+  /// مجموع فروق البنكجي اليومية = المطلوب − المورَّد (صفر = لا تنبيه).
+  final int bankajiDiff;
+
+  /// مصروفات الوكيل الشخصية في الشهر: تُخصم من راتبه آخر الشهر.
+  final int agentPersonalExpenses;
+
+  final int agentRemitted;
+
+  /// المرحَّل على الوكيل قبل أول يوم مقفل في الشهر.
+  final int agentOpeningCarry;
+
+  /// المتبقي على الوكيل بعد آخر يوم مقفل (سالب = زاد ما ورَّده).
+  final int agentCarryOut;
+
+  /// مستحق الشهر على الوكيل قبل توريداته = المرحَّل الافتتاحي + حساب البنكجي
+  /// + مبيعات التوزيع − مصروفاته الشخصية. وبعد توريداته يبقى [agentCarryOut].
+  int get agentDue =>
+      agentOpeningCarry + bankajiRequired + distributionTotal - agentPersonalExpenses;
+
+  bool get hasBankajiDiff => bankajiDiff != 0;
+}
+
+/// يجمع الأيام المقفلة لشهر واحد. [days] مرتبة بالتاريخ تصاعدياً: أولها يعطي
+/// المرحَّل الافتتاحي وآخرها المرحَّل الختامي.
+MonthAccount summarizeMonth(List<DayFigures> days) {
+  var totalLoaves = 0;
+  var windowRevenue = 0;
+  var distributionTotal = 0;
+  var generalExpenses = 0;
+  var bankajiRequired = 0;
+  var bankajiRemitted = 0;
+  var bankajiDiff = 0;
+  var personal = 0;
+  var agentRemitted = 0;
+  for (final day in days) {
+    final account = day.account;
+    totalLoaves += day.totalLoaves;
+    windowRevenue += account.windowRevenue;
+    distributionTotal += account.distributionTotal;
+    generalExpenses += account.generalExpenses;
+    bankajiRequired += account.bankajiRequired;
+    bankajiRemitted += account.bankajiRemitted;
+    bankajiDiff += account.bankajiDiff;
+    personal += account.agentPersonalExpenses;
+    agentRemitted += account.agentRemitted;
+  }
+  return MonthAccount(
+    days: days.length,
+    totalLoaves: totalLoaves,
+    windowRevenue: windowRevenue,
+    distributionTotal: distributionTotal,
+    generalExpenses: generalExpenses,
+    bankajiRequired: bankajiRequired,
+    bankajiRemitted: bankajiRemitted,
+    bankajiDiff: bankajiDiff,
+    agentPersonalExpenses: personal,
+    agentRemitted: agentRemitted,
+    agentOpeningCarry: days.isEmpty ? 0 : days.first.account.agentCarryIn,
+    agentCarryOut: days.isEmpty ? 0 : days.last.account.agentCarryOut,
+  );
+}

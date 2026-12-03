@@ -6,6 +6,8 @@ import '../../core/numbers.dart';
 import '../../data/models.dart';
 import '../../data/remittance_repository.dart';
 import '../common/day_widgets.dart';
+import '../history/history_controller.dart';
+import '../history/history_screen.dart';
 import '../production/production_controller.dart' show lockedDayMessage;
 import 'accounts_controller.dart';
 import 'receipt_photos.dart';
@@ -15,17 +17,23 @@ import 'receipt_photos.dart';
 /// - حساب الوكيل (حساب البنكجي + حساب التوزيع + المرحَّل من أمس − مصروفاته
 ///   الشخصية) وتوريدته لصاحب المخبز، وما يُرحَّل منه إلى الغد.
 /// - «حفظ حساب اليوم»: يحفظ لقطة الحساب ويقفل اليوم بكل أقسامه بعد تأكيد.
+/// - «الأيام السابقة» (تبويب ثالث إن وُجد [history]): الأيام المقفلة وحساب الشهر
+///   وطلب تعديل يوم مقفل (الشاشة 12 في التصميم).
 ///
-/// تملك [controller] وتتخلص منه عند إغلاقها.
+/// تملك [controller] و[history] وتتخلص منهما عند إغلاقها.
 class AccountsScreen extends StatefulWidget {
   const AccountsScreen({
     super.key,
     required this.controller,
     required this.receipts,
     required this.onOpenSettings,
+    this.history,
   });
 
   final AccountsController controller;
+
+  /// الأيام السابقة وحساب الشهر؛ بدونه لا يظهر التبويب الثالث.
+  final HistoryController? history;
 
   /// صور إشعارات التحويل البنكي (التقاطها وعرضها).
   final ReceiptPhotos receipts;
@@ -38,7 +46,7 @@ class AccountsScreen extends StatefulWidget {
 }
 
 class _AccountsScreenState extends State<AccountsScreen> {
-  /// 0 = حساب البنكجي، 1 = حساب الوكيل.
+  /// 0 = حساب البنكجي، 1 = حساب الوكيل، 2 = الأيام السابقة.
   int _tab = 0;
 
   @override
@@ -50,6 +58,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
   @override
   void dispose() {
     widget.controller.dispose();
+    widget.history?.dispose();
     super.dispose();
   }
 
@@ -60,9 +69,43 @@ class _AccountsScreenState extends State<AccountsScreen> {
     }
   }
 
+  /// مبدّل تبويبات القسم. يظهر أول كل تبويب، حتى في «الأيام السابقة».
+  Widget _tabs() {
+    final history = widget.history;
+    return SegmentedButton<int>(
+      key: const ValueKey<String>('accounts-tab'),
+      showSelectedIcon: false,
+      segments: [
+        const ButtonSegment<int>(value: 0, label: Text('حساب البنكجي')),
+        const ButtonSegment<int>(value: 1, label: Text('حساب الوكيل')),
+        if (history != null) const ButtonSegment<int>(value: 2, label: Text('الأيام السابقة')),
+      ],
+      selected: {_tab},
+      onSelectionChanged: (values) {
+        setState(() => _tab = values.first);
+        if (values.first == 2) {
+          history?.ensureLoaded();
+        }
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
+    final history = widget.history;
+    if (_tab == 2 && history != null) {
+      return ListenableBuilder(
+        listenable: history,
+        builder: (context, _) {
+          return Scaffold(
+            backgroundColor: pageBackground,
+            appBar: buildHistoryAppBar(history, accent: SectionAccent.of(context)),
+            body: SafeArea(child: HistoryPanel(controller: history, header: _tabs())),
+          );
+        },
+      );
+    }
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
@@ -120,16 +163,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
             onOpenSettings: () => _openSettings(),
           )
         else ...[
-          SegmentedButton<int>(
-            key: const ValueKey<String>('accounts-tab'),
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment<int>(value: 0, label: Text('حساب البنكجي')),
-              ButtonSegment<int>(value: 1, label: Text('حساب الوكيل')),
-            ],
-            selected: {_tab},
-            onSelectionChanged: (values) => setState(() => _tab = values.first),
-          ),
+          _tabs(),
           const SizedBox(height: 12),
           if (day.isLocked) ...[
             const DayWarningBanner(

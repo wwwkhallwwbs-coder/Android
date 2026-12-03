@@ -54,4 +54,28 @@ void main() {
     expect(defaultDistributorName(10), 'الموزع العاشر');
     expect(defaultDistributorName(11), 'موزع 11');
   });
+
+  group('الأيام السابقة', () {
+    test('الشهر واليوم واسم اليوم بالعربية', () {
+      expect(arabicMonthLabel('2026-11'), 'نوفمبر 2026');
+      expect(arabicMonthLabel('2026-01'), 'يناير 2026');
+      expect(arabicMonthLabel('2026-13'), '2026-13');
+      expect(arabicMonthLabel('غير صالح'), 'غير صالح');
+      expect(arabicDayMonthLabel('2026-11-18'), '18 نوفمبر');
+      expect(arabicDayMonthLabel('2026-11-18x'), '2026-11-18x');
+      // 18 نوفمبر 2026 الأربعاء، و14 نوفمبر 2026 السبت.
+      expect(arabicWeekdayLabel('2026-11-18'), 'الأربعاء');
+      expect(arabicWeekdayLabel('2026-11-14'), 'السبت');
+      expect(arabicWeekdayLabel('غير صالح'), 'غير صالح');
+    });
+
+    test('عدد الأيام مع المعدود', () {
+      expect(daysCountLabel(1), '1 يوم');
+      expect(daysCountLabel(2), '2 يوم');
+      expect(daysCountLabel(3), '3 أيام');
+      expect(daysCountLabel(5), '5 أيام');
+      expect(daysCountLabel(10), '10 أيام');
+      expect(daysCountLabel(11), '11 يوم');
+    });
+  });
 }

@@ -88,6 +88,54 @@ String arabicDateLabel(String isoDate) {
   return '${_weekdaysAr[weekday - 1]} $day ${_monthsAr[month - 1]} $year';
 }
 
+/// الشهر بالعربية كما في التصميم: `2026-11` ← «نوفمبر 2026». نص غير صالح يرجع كما هو.
+String arabicMonthLabel(String month) {
+  final match = RegExp(r'^(\d{4})-(\d{2})$').firstMatch(month);
+  if (match == null) {
+    return month;
+  }
+  final number = int.parse(match.group(2)!);
+  if (number < 1 || number > 12) {
+    return month;
+  }
+  return '${_monthsAr[number - 1]} ${match.group(1)}';
+}
+
+/// اليوم والشهر دون السنة: `2026-11-18` ← «18 نوفمبر». نص غير صالح يرجع كما هو.
+String arabicDayMonthLabel(String isoDate) {
+  final match = _isoDateParts.firstMatch(isoDate);
+  if (match == null) {
+    return isoDate;
+  }
+  final month = int.parse(match.group(2)!);
+  final day = int.parse(match.group(3)!);
+  if (month < 1 || month > 12 || day < 1 || day > 31) {
+    return isoDate;
+  }
+  return '$day ${_monthsAr[month - 1]}';
+}
+
+/// اسم اليوم من الأسبوع: `2026-11-18` ← «الأربعاء». نص غير صالح يرجع كما هو.
+String arabicWeekdayLabel(String isoDate) {
+  final match = _isoDateParts.firstMatch(isoDate);
+  if (match == null) {
+    return isoDate;
+  }
+  final month = int.parse(match.group(2)!);
+  final day = int.parse(match.group(3)!);
+  if (month < 1 || month > 12 || day < 1 || day > 31) {
+    return isoDate;
+  }
+  final weekday = DateTime.utc(int.parse(match.group(1)!), month, day).weekday;
+  return _weekdaysAr[weekday - 1];
+}
+
+/// عدد الأيام مع المعدود: «5 أيام» (من 3 إلى 10)، وغير ذلك «يوم» (1 يوم، 2 يوم، 11 يوم).
+String daysCountLabel(int count) {
+  final isFew = count >= 3 && count <= 10;
+  return '$count ${isFew ? 'أيام' : 'يوم'}';
+}
+
 /// عدد الجوالات مع المعدود: «1 جوال» «2 جوال» «3 جوالات» … «10 جوالات» «11 جوال».
 String sacksCountLabel(int count) {
   final isFew = count >= 3 && count <= 10;

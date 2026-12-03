@@ -8,6 +8,7 @@ import '../data/account_repository.dart';
 import '../data/day_repository.dart';
 import '../data/distribution_repository.dart';
 import '../data/expense_repository.dart';
+import '../data/history_repository.dart';
 import '../data/device_repository.dart';
 import '../data/models.dart';
 import '../data/settings_repository.dart';
@@ -251,6 +252,16 @@ class AppController extends ChangeNotifier {
     return AccountRepository(
       db,
       bakeryId: info.bakeryId!,
+      deviceId: info.id,
+    );
+  }
+
+  HistoryRepository get history {
+    final info = _activatedDevice();
+    return HistoryRepository(
+      db,
+      bakeryId: info.bakeryId!,
+      agentId: info.agentId!,
       deviceId: info.id,
     );
   }

@@ -395,4 +395,113 @@ void main() {
       expect(totals.general, 245000);
     });
   });
+  group('حساب الشهر', () {
+    // يومان مقفلان متتاليان: الثاني يبدأ بمرحَّل الأول.
+    DayFigures day({
+      required int totalLoaves,
+      required int distributed,
+      required int expenses,
+      required int bankajiRemitted,
+      required int carryIn,
+      required int agentRemitted,
+      int personal = 0,
+    }) {
+      return DayFigures(
+        totalLoaves: totalLoaves,
+        account: computeDayAccount(
+          totalLoaves: totalLoaves,
+          distributedLoaves: distributed,
+          windowPrice: 100,
+          distributionPrice: 90,
+          generalExpenses: expenses,
+          bankajiRemitted: bankajiRemitted,
+          agentCarryIn: carryIn,
+          agentRemitted: agentRemitted,
+          agentPersonalExpenses: personal,
+        ),
+      );
+    }
+
+    test('يجمع الأيام، والمرحَّل الافتتاحي من الأول والختامي من الأخير', () {
+      final first = day(
+        totalLoaves: 9040,
+        distributed: 730,
+        expenses: 245000,
+        bankajiRemitted: 500000,
+        carryIn: 10000,
+        agentRemitted: 600000,
+        personal: 84000,
+      );
+      final second = day(
+        totalLoaves: 9210,
+        distributed: 600,
+        expenses: 250000,
+        bankajiRemitted: 603000,
+        carryIn: first.account.agentCarryOut,
+        agentRemitted: 580000,
+        personal: 6000,
+      );
+      final month = summarizeMonth([first, second]);
+      expect(month.days, 2);
+      expect(month.totalLoaves, 18250);
+      expect(month.windowRevenue, 831000 + 861000);
+      expect(month.generalExpenses, 495000);
+      expect(month.bankajiRequired, 586000 + 611000);
+      expect(month.bankajiRemitted, 1103000);
+      expect(month.bankajiDiff, (586000 - 500000) + (611000 - 603000));
+      expect(month.hasBankajiDiff, isTrue);
+      expect(month.distributionTotal, (730 + 600) * 90);
+      expect(month.agentPersonalExpenses, 90000);
+      expect(month.agentRemitted, 1180000);
+      expect(month.agentOpeningCarry, 10000);
+      expect(month.agentCarryOut, second.account.agentCarryOut);
+    });
+
+    test('المستحق − التوريدات = المتبقي في آخر الشهر', () {
+      final first = day(
+        totalLoaves: 9040,
+        distributed: 730,
+        expenses: 245000,
+        bankajiRemitted: 586000,
+        carryIn: 0,
+        agentRemitted: 600000,
+        personal: 84000,
+      );
+      final second = day(
+        totalLoaves: 9000,
+        distributed: 500,
+        expenses: 240000,
+        bankajiRemitted: 600000,
+        carryIn: first.account.agentCarryOut,
+        agentRemitted: 400000,
+      );
+      final month = summarizeMonth([first, second]);
+      expect(month.agentDue - month.agentRemitted, month.agentCarryOut);
+    });
+
+    test('شهر بلا أيام مقفلة: كله صفر', () {
+      final month = summarizeMonth(const <DayFigures>[]);
+      expect(month.days, 0);
+      expect(month.bankajiRequired, 0);
+      expect(month.agentDue, 0);
+      expect(month.agentCarryOut, 0);
+      expect(month.hasBankajiDiff, isFalse);
+    });
+
+    test('يوم واحد: مجاميعه هي أرقامه', () {
+      final only = day(
+        totalLoaves: 9040,
+        distributed: 730,
+        expenses: 245000,
+        bankajiRemitted: 586000,
+        carryIn: 0,
+        agentRemitted: 651700,
+      );
+      final month = summarizeMonth([only]);
+      expect(month.bankajiRequired, 586000);
+      expect(month.hasBankajiDiff, isFalse);
+      expect(month.agentCarryOut, 0);
+      expect(month.agentDue, 651700);
+    });
+  });
 }

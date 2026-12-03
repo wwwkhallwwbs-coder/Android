@@ -99,3 +99,11 @@
 - **الإعدادات ← الإنتاج:** `AppShellState.selectTab(int)` (علني) وتفتح `HomeScreen` الإعدادات بـ `push<bool>` وتنتقل إلى الإنتاج إن رجعت `true`.
 - **شاشة الإقلاع الأصلية:** الصور (`splash_icon`, `splash_center`, `splash_from`) تولّدها `tools/make_icons.py` بجانب الأيقونة وتُنسخ بخطوة `android.yml` نفسها (لا تغيير في `android.yml`). أبعادها (dp) في ثوابت `make_icons.py` ومطابقة لـ`SplashScreen` في Flutter.
 - **التفعيل من المتصفح:** `tools/activation_generator.html` صفحة واحدة بلا مكتبات (Ed25519 وSHA-512 وBase32 بـ BigInt) تولّد زوج المفاتيح وتصدر رموز `MKZ1` وتفحصها ذاتياً. اختبارها `tools/verify_activation_web.js` (يقارن بالبايت مع `cryptography` ومع `tools/activation.py` ومتجه RFC 8032).
+
+## ملاحظات الإصدار 0.10.0
+
+- **الأيام السابقة:** `HistoryRepository` (`lib/data/history_repository.dart`) يقرأ `day_accounts` مع `days` (`months()` و`closedDays(month)` الأحدث أولاً، بلا الملغى) ويكتب صفاً واحداً فقط في `edit_requests` (`requestEdit`: بحالة `pending` و`requested_by = 'agent'`، يرفض السبب الفارغ واليوم غير الموجود وغير المقفل والطلب المعلّق المكرر). لا يكتب في الأيام ولا في لقطاتها. `HistoryController` (`lib/features/history/`) بنمط المتحكمات الأخرى (طابور واحد، `error`، `notice`) وتنقّل بين الأشهر، و`HistoryPanel` يُعرض كتبويب ثالث داخل `AccountsScreen` (مُمرَّر اختيارياً `history:` فبدونه لا يظهر التبويب). يُحمَّل عند أول فتح للتبويب ويُحدَّث بصمت عند كل فتح.
+- **حساب الشهر:** `summarizeMonth(List<DayFigures>)` في `lib/core/accounting.dart`: مجاميع الأيام المقفلة، والمرحَّل الافتتاحي من أول يوم والختامي من آخر يوم (الأيام تُمرَّر بالتاريخ تصاعدياً). المتطابقة: `agentDue − agentRemitted = agentCarryOut` (مختبَرة).
+- **تسميات:** `arabicMonthLabel` و`arabicDayMonthLabel` و`arabicWeekdayLabel` و`daysCountLabel` في `lib/core/labels_ar.dart`.
+- **الاختبارات:** `test/data/history_test.dart` (قاعدة حقيقية)، `test/history_controller_test.dart`، `test/history_screen_test.dart`، ومجموعة «حساب الشهر» في `test/accounting_test.dart`، و`FakeHistory` في `test/support/fakes.dart`.
+- **التفعيل:** المفتاح العام وُضع في `lib/core/activation_config.dart` (`isActivationConfigured` صار true)، ويحرسه `test/activation_config_test.dart`.

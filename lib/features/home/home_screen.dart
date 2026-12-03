@@ -9,6 +9,7 @@ import '../distribution/distribution_controller.dart';
 import '../distribution/distribution_screen.dart';
 import '../expenses/expenses_controller.dart';
 import '../expenses/expenses_screen.dart';
+import '../history/history_controller.dart';
 import '../production/production_controller.dart';
 import '../production/production_screen.dart';
 import '../settings/settings_screen.dart';
@@ -159,6 +160,7 @@ class _HomeScreenState extends State<HomeScreen> {
       widget: AccountsScreen(
         controller: controller,
         receipts: DeviceReceiptPhotos(),
+        history: HistoryController(history: widget.controller.history),
         onOpenSettings: _openSettings,
       ),
       controller: controller,

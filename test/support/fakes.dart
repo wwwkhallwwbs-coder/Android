@@ -6,6 +6,7 @@ import 'package:makhbazak/data/account_repository.dart';
 import 'package:makhbazak/data/day_repository.dart';
 import 'package:makhbazak/data/distribution_repository.dart';
 import 'package:makhbazak/data/expense_repository.dart';
+import 'package:makhbazak/data/history_repository.dart';
 import 'package:makhbazak/data/models.dart';
 import 'package:makhbazak/data/remittance_repository.dart';
 import 'package:makhbazak/data/settings_repository.dart';
@@ -693,6 +694,121 @@ class FakeAccounts extends AccountRepository {
     carryByDate[day.date] = account.agentCarryOut;
     lastAccount = account;
     days.lockDay(day.id);
+  }
+}
+
+/// بديل في الذاكرة لـ [HistoryRepository]: أيام مقفلة مزروعة وطلبات تعديل.
+class FakeHistory extends HistoryRepository {
+  FakeHistory()
+      : super(_NoDatabase(), bakeryId: 'bakery', agentId: 'agent', deviceId: 'device');
+
+  final List<ClosedDay> _closed = <ClosedDay>[];
+  final List<EditRequestRow> _requests = <EditRequestRow>[];
+
+  /// إن لم يكن null رُفع هذا الخطأ عند أي قراءة (لاختبار فشل التحميل).
+  Object? failReadsWith;
+
+  /// عدد مرات قراءة الأيام (للتحقق من التحديث الصامت).
+  int closedDaysCalls = 0;
+
+  /// آخر طلب مسجَّل.
+  ({String dayId, String reason})? lastRequest;
+
+  /// يزرع يوماً مقفلاً. المعرّف `day-<date>`.
+  ClosedDay seedClosed(
+    String date, {
+    int total = 9040,
+    int expected = 9000,
+    int distributed = 730,
+    int windowPrice = 100,
+    int distributionPrice = 90,
+    int expenses = 245000,
+    int bankajiRemitted = 586000,
+    int carryIn = 0,
+    int agentRemitted = 0,
+    int personal = 0,
+  }) {
+    final account = computeDayAccount(
+      totalLoaves: total,
+      distributedLoaves: distributed,
+      windowPrice: windowPrice,
+      distributionPrice: distributionPrice,
+      generalExpenses: expenses,
+      bankajiRemitted: bankajiRemitted,
+      agentCarryIn: carryIn,
+      agentRemitted: agentRemitted,
+      agentPersonalExpenses: personal,
+    );
+    final day = ClosedDay(
+      dayId: 'day-$date',
+      date: date,
+      totalLoaves: total,
+      expectedLoaves: expected,
+      distributedLoaves: distributed,
+      account: account,
+    );
+    _closed.add(day);
+    return day;
+  }
+
+  /// يزرع طلب تعديل معلّقاً.
+  void seedRequest(String date, String reason) {
+    _requests.add(
+      EditRequestRow(
+        id: 'req-${_requests.length + 1}',
+        dayId: 'day-$date',
+        date: date,
+        reason: reason,
+        status: EditRequestStatus.pending,
+        createdAt: '2026-11-24T10:00:00.000',
+      ),
+    );
+  }
+
+  void _maybeFail() {
+    final failure = failReadsWith;
+    if (failure != null) {
+      throw failure;
+    }
+  }
+
+  @override
+  Future<List<String>> months() async {
+    _maybeFail();
+    final months = _closed.map((d) => d.date.substring(0, 7)).toSet().toList()
+      ..sort((a, b) => b.compareTo(a));
+    return months;
+  }
+
+  @override
+  Future<List<ClosedDay>> closedDays(String month) async {
+    _maybeFail();
+    closedDaysCalls++;
+    return _closed.where((d) => d.date.startsWith(month)).toList()
+      ..sort((a, b) => b.date.compareTo(a.date));
+  }
+
+  @override
+  Future<void> requestEdit({required String dayId, required String reason}) async {
+    final text = reason.trim();
+    if (text.isEmpty) {
+      throw ArgumentError('اكتب سبب التعديل');
+    }
+    final matches = _closed.where((d) => d.dayId == dayId).toList();
+    if (matches.isEmpty) {
+      throw StateError('اليوم غير موجود');
+    }
+    if (_requests.any((r) => r.dayId == dayId && r.status == EditRequestStatus.pending)) {
+      throw StateError('يوجد طلب معلّق لهذا اليوم');
+    }
+    lastRequest = (dayId: dayId, reason: text);
+    seedRequest(matches.first.date, text);
+  }
+
+  @override
+  Future<List<EditRequestRow>> requests() async {
+    _maybeFail();
+    return _requests.reversed.toList();
   }
 }
 
