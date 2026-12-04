@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:makhbazak/core/sql_script.dart';
 import 'package:makhbazak/data/app_database.dart';
 import 'package:makhbazak/data/day_repository.dart';
 import 'package:makhbazak/data/device_repository.dart';
@@ -74,6 +75,85 @@ void main() {
     test('المفاتيح الأجنبية مفعلة', () async {
       final result = await db.rawQuery('PRAGMA foreign_keys');
       expect(result.first['foreign_keys'], 1);
+    });
+
+    test('قاعدة جديدة بإصدار المخطط الحالي وفيها عمود المتبقي الفعلي', () async {
+      final version = await db.rawQuery('PRAGMA user_version');
+      expect(version.first['user_version'], schemaVersion);
+      final columns = await db.rawQuery('PRAGMA table_info(stock_daily)');
+      expect(columns.map((c) => c['name']), contains('counted'));
+    });
+
+    test('ترحيل قاعدة الإصدار 1: يظهر عمود counted وتبقى صفوفها كما هي', () async {
+      final dir = Directory.systemTemp.createTempSync('mkz-upgrade');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final path = '${dir.path}/old.db';
+      // المخطط القديم: بلا عمود counted.
+      final oldSql = schemaSql.replaceFirst(
+        '  counted REAL CHECK (counted IS NULL OR counted >= 0),\n',
+        '',
+      );
+      expect(oldSql, isNot(schemaSql));
+      final old = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(
+          version: 1,
+          onConfigure: (d) => d.execute('PRAGMA foreign_keys = ON'),
+          onCreate: (d, _) async {
+            for (final statement in splitSqlScript(oldSql)) {
+              await d.execute(statement);
+            }
+          },
+        ),
+      );
+      final oldDevice = await DeviceRepository(old).activateAsAgent(
+        codeHash: 'b' * 64,
+        bakeryName: 'مخبز قديم',
+        agentName: 'وكيل قديم',
+        startedAt: '2026-01-01',
+      );
+      await old.insert('days', <String, Object?>{
+        'id': 'd1',
+        'bakery_id': oldDevice.bakeryId,
+        'agent_id': oldDevice.agentId,
+        'date': '2026-11-20',
+        'window_price': 100,
+        'distribution_price': 90,
+        'target_per_sack': 900,
+        'batch_size_kg': 50,
+      });
+      await old.insert('stock_daily', <String, Object?>{
+        'id': 's1',
+        'day_id': 'd1',
+        'item': 'yeast',
+        'opening': 10,
+        'used': 4.5,
+      });
+      final before = await old.rawQuery('PRAGMA table_info(stock_daily)');
+      expect(before.map((c) => c['name']), isNot(contains('counted')));
+      await old.close();
+
+      final upgraded = await openAppDatabase(
+        schemaSql: schemaSql,
+        path: path,
+        factory: databaseFactoryFfi,
+      );
+      addTearDown(upgraded.close);
+
+      final version = await upgraded.rawQuery('PRAGMA user_version');
+      expect(version.first['user_version'], schemaVersion);
+      final after = await upgraded.rawQuery('PRAGMA table_info(stock_daily)');
+      expect(after.map((c) => c['name']), contains('counted'));
+      final row = (await upgraded.query('stock_daily')).single;
+      expect(row['opening'], 10);
+      expect(row['used'], 4.5);
+      expect(row['counted'], isNull);
+      expect((await upgraded.query('bakeries')).single['name'], 'مخبز قديم');
+      await upgraded.update('stock_daily', {'counted': 3}, where: "id = 's1'");
+      await expectLater(
+        upgraded.update('stock_daily', {'counted': -1}, where: "id = 's1'"),
+        throwsA(isA<DatabaseException>()),
+      );
     });
   });
 

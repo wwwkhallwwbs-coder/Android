@@ -243,6 +243,10 @@ class FakeStock extends StockRepository {
   final Map<String, Map<StockItem, Map<StockField, double>>> _lines =
       <String, Map<StockItem, Map<StockField, double>>>{};
   final Map<String, Map<double, int>> _batches = <String, Map<double, int>>{};
+  final Map<String, Map<StockItem, double>> _counted = <String, Map<StockItem, double>>{};
+
+  /// الخميرة لكل عجنة (باكو) كما في الإعدادات: «المستخدم» منها = عدد العجنات × هذا.
+  double yeastPerBatch = 1;
 
   /// يزرع صف مخزون ليوم (الدقيق بالكجم).
   void seedLine(
@@ -268,10 +272,22 @@ class FakeStock extends StockRepository {
     _syncUsed(dayId);
   }
 
+  /// يزرع المتبقي الفعلي (الجرد) لصنف في يوم.
+  void seedCounted(String dayId, StockItem item, double value) {
+    _counted.putIfAbsent(dayId, () => <StockItem, double>{})[item] = value;
+  }
+
   void _syncUsed(String dayId) {
     final flour = _lines[dayId]?[StockItem.flour];
     if (flour != null) {
       flour[StockField.used] = kneadedFlourKg(_batchLines(dayId));
+    }
+    final yeast = _lines[dayId]?[StockItem.yeast];
+    if (yeast != null) {
+      yeast[StockField.used] = yeastUsedPacks(
+        batches: totalBatchCount(_batchLines(dayId)),
+        perBatch: yeastPerBatch,
+      );
     }
   }
 
@@ -296,8 +312,21 @@ class FakeStock extends StockRepository {
             incoming: byItem[item]![StockField.incoming]!,
             outgoing: byItem[item]![StockField.outgoing]!,
             used: byItem[item]![StockField.used]!,
+            counted: _counted[dayId]?[item],
           ),
     ];
+  }
+
+  @override
+  Future<void> setCounted(String dayId, StockItem item, double? value) async {
+    if (value != null && value < 0) {
+      throw ArgumentError('الكمية لا تكون سالبة');
+    }
+    if (value == null) {
+      _counted[dayId]?.remove(item);
+    } else {
+      seedCounted(dayId, item, value);
+    }
   }
 
   /// الأصناف التي يعدّها هذا المزيّف «مرحَّلة من أمس» عند فتح اليوم.
@@ -812,18 +841,16 @@ class FakeHistory extends HistoryRepository {
   }
 }
 
-/// صور إشعارات في الذاكرة: لا كاميرا ولا ملفات. [nextPath] ما يُرجعه الاختيار
+/// صور إشعارات في الذاكرة: لا معرض ولا ملفات. [nextPath] ما يُرجعه الاختيار
 /// التالي (null = ألغى المستخدم)، و[failWith] يجعل الاختيار يفشل.
 class FakeReceiptPhotos implements ReceiptPhotos {
   String? nextPath;
   Object? failWith;
   int pickCount = 0;
-  ReceiptSource? lastSource;
 
   @override
-  Future<String?> pick(ReceiptSource source) async {
+  Future<String?> pick() async {
     pickCount++;
-    lastSource = source;
     final failure = failWith;
     if (failure != null) {
       throw failure;

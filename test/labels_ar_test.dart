@@ -78,4 +78,21 @@ void main() {
       expect(daysCountLabel(11), '11 يوم');
     });
   });
+
+  group('نصوص الخميرة', () {
+    test('تنبيه «العجانين عشقو» بالفرق بالباكو', () {
+      expect(yeastShortfallMessage(1.5), 'العجانين عشقو ب 1.5 باكو');
+      expect(yeastShortfallMessage(2), 'العجانين عشقو ب 2 باكو');
+      expect(yeastShortfallMessage(0.25), 'العجانين عشقو ب 0.25 باكو');
+    });
+
+    test('الزيادة وسطر المستخدم التلقائي', () {
+      expect(
+        yeastSurplusMessage(1.5),
+        'المتبقي الفعلي أكثر من المحسوب بـ 1.5 باكو. راجع الوارد.',
+      );
+      expect(yeastUsedNote(6, 0.75), 'المستخدم تلقائي: 6 عجنة × 0.75 باكو');
+      expect(yeastUsedNote(10, 1), 'المستخدم تلقائي: 10 عجنة × 1 باكو');
+    });
+  });
 }

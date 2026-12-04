@@ -7,22 +7,21 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../data/util.dart';
 
-/// من أين تؤخذ صورة إشعار التحويل البنكي.
-enum ReceiptSource { camera, gallery }
-
 /// صور إشعارات التحويل: اختيار الصورة وحفظها على الجهاز، وعرضها.
 ///
-/// واجهة مجردة ليستبدلها الاختبار ببديل لا يلمس الكاميرا ولا الملفات.
+/// الصورة تُختار من المعرض فقط (لا كاميرا: فتحها لم يعمل على الأجهزة، والمستخدم
+/// يلتقط الإشعار بتطبيق البنك أو الكاميرا ثم يختاره من المعرض).
+/// واجهة مجردة ليستبدلها الاختبار ببديل لا يلمس المعرض ولا الملفات.
 abstract class ReceiptPhotos {
-  /// يلتقط صورة أو يختارها من المعرض ويحفظ نسخة دائمة منها، ويرجع مسارها،
+  /// يختار صورة من المعرض ويحفظ نسخة دائمة منها، ويرجع مسارها،
   /// أو null إن ألغى المستخدم.
-  Future<String?> pick(ReceiptSource source);
+  Future<String?> pick();
 
   /// الصورة المحفوظة في [path]: مصغّرة مربعة إن حُدد [size]، وإلا بكامل العرض.
   Widget image(String path, {double? size});
 }
 
-/// التنفيذ الحقيقي: `image_picker` للالتقاط، والنسخ إلى مجلد التطبيق الدائم
+/// التنفيذ الحقيقي: `image_picker` (المعرض فقط)، والنسخ إلى مجلد التطبيق الدائم
 /// (الملف المؤقت الذي يرجعه المنتقي قد يُمسح).
 class DeviceReceiptPhotos implements ReceiptPhotos {
   DeviceReceiptPhotos({ImagePicker? picker}) : _picker = picker ?? ImagePicker();
@@ -30,9 +29,9 @@ class DeviceReceiptPhotos implements ReceiptPhotos {
   final ImagePicker _picker;
 
   @override
-  Future<String?> pick(ReceiptSource source) async {
+  Future<String?> pick() async {
     final picked = await _picker.pickImage(
-      source: source == ReceiptSource.camera ? ImageSource.camera : ImageSource.gallery,
+      source: ImageSource.gallery,
       maxWidth: 1600,
       imageQuality: 75,
     );

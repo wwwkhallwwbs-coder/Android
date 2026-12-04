@@ -2,6 +2,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../core/accounting.dart';
 import 'models.dart';
+import 'settings_repository.dart';
 import 'util.dart';
 
 /// أكبر عدد عجنات في اليوم (حماية من رقم خاطئ).
@@ -14,8 +15,10 @@ const List<double> allowedBatchSizesKg = <double>[25, 37.5, 50];
 ///
 /// الدقيق يُخزَّن بالكيلو، والخميرة والغاز بالوحدة. «الموجود أول اليوم» يأخذه
 /// التطبيق تلقائياً من متبقي آخر يوم سابق كانت له حركة ([ensureDay])، ويبقى
-/// تابعاً له كلما تغيّر متبقي ذلك اليوم، فلا يكتبه الوكيل إلا في أول يوم. «المستخدم» من الدقيق = مجموع (حجم العجنة × عددها) ويُحدَّث مع كل تغيير
-/// في العجنات. لا حذف فعلي. اليوم المقفل للقراءة فقط: أي كتابة عليه ترفعها
+/// تابعاً له كلما تغيّر متبقي ذلك اليوم، فلا يكتبه الوكيل إلا في أول يوم. وإن عدّ
+/// الوكيل المتبقي الفعلي ([setCounted]) فهو الذي ينتقل بدل المحسوب.
+/// «المستخدم» من الدقيق = مجموع (حجم العجنة × عددها)، و«المستخدم» من الخميرة =
+/// عدد العجنات × الخميرة لكل عجنة (من الإعدادات)، ويُحدَّثان مع كل تغيير في العجنات. لا حذف فعلي. اليوم المقفل للقراءة فقط: أي كتابة عليه ترفعها
 /// القاعدة نفسها (DatabaseException من الـ triggers).
 class StockRepository {
   StockRepository(
@@ -45,7 +48,7 @@ class StockRepository {
   Future<List<StockLine>> lines(String dayId) async {
     final rows = await _db.query(
       'stock_daily',
-      columns: ['item', 'opening', 'incoming', 'outgoing', 'used'],
+      columns: ['item', 'opening', 'incoming', 'outgoing', 'used', 'counted'],
       where: 'day_id = ? AND cancelled_at IS NULL',
       whereArgs: [dayId],
     );
@@ -58,6 +61,7 @@ class StockRepository {
         incoming: _num(row['incoming']),
         outgoing: _num(row['outgoing']),
         used: _num(row['used']),
+        counted: row['counted'] == null ? null : _num(row['counted']),
       );
     }
     return <StockLine>[
@@ -74,6 +78,12 @@ class StockRepository {
     final stamp = nowIso();
     final carried = <StockItem>{};
     await _db.transaction((txn) async {
+      final batches = await _batches(txn, day.id);
+      final kneaded = kneadedFlourKg(batches);
+      final yeastUsed = yeastUsedPacks(
+        batches: totalBatchCount(batches),
+        perBatch: await _yeastPerBatch(txn),
+      );
       for (final item in StockItem.values) {
         final code = _codes[item]!;
         final previous = await _previousClosing(txn, code, day.date);
@@ -82,13 +92,18 @@ class StockRepository {
         }
         final existing = await txn.query(
           'stock_daily',
-          columns: ['id', 'opening'],
+          columns: ['id', 'opening', 'used'],
           where: 'day_id = ? AND item = ?',
           whereArgs: [day.id, code],
           limit: 1,
         );
         if (existing.isEmpty) {
-          final used = item == StockItem.flour ? await _kneadedKg(txn, day.id) : 0.0;
+          var used = 0.0;
+          if (item == StockItem.flour) {
+            used = kneaded;
+          } else if (item == StockItem.yeast) {
+            used = yeastUsed;
+          }
           await txn.insert('stock_daily', {
             'id': newId(),
             'day_id': day.id,
@@ -101,11 +116,21 @@ class StockRepository {
             'created_at': stamp,
             'updated_at': stamp,
           });
-        } else if (previous != null && _num(existing.first['opening']) != previous) {
+          continue;
+        }
+        // الخميرة المستخدمة مشتقة دائماً من العجنات والإعدادات، فتُحدَّث إن تغيّر أحدهما.
+        final changes = <String, Object?>{};
+        if (previous != null && _num(existing.first['opening']) != previous) {
+          changes['opening'] = previous;
+        }
+        if (item == StockItem.yeast && _num(existing.first['used']) != yeastUsed) {
+          changes['used'] = yeastUsed;
+        }
+        if (changes.isNotEmpty) {
           await txn.update(
             'stock_daily',
             {
-              'opening': previous,
+              ...changes,
               'cancelled_at': null,
               'updated_at': stamp,
               'synced': 0,
@@ -162,6 +187,44 @@ class StockRepository {
     });
   }
 
+  /// يكتب المتبقي الفعلي الذي عدّه الوكيل لصنف في يوم، أو يمسحه بـ null (لم يعدّ).
+  /// الصفر عدٌّ صحيح (لم يبق شيء)، وليس «لم يعدّ».
+  Future<void> setCounted(String dayId, StockItem item, double? value) async {
+    if (value != null && (value < 0 || value.isNaN || value.isInfinite)) {
+      throw ArgumentError.value(value, 'value', 'الكمية لا تكون سالبة');
+    }
+    final stamp = nowIso();
+    await _db.transaction((txn) async {
+      final updated = await txn.update(
+        'stock_daily',
+        {
+          'counted': value,
+          'cancelled_at': null,
+          'updated_at': stamp,
+          'synced': 0,
+          'device_id': deviceId,
+        },
+        where: 'day_id = ? AND item = ?',
+        whereArgs: [dayId, _codes[item]],
+      );
+      if (updated == 0 && value != null) {
+        await txn.insert('stock_daily', {
+          'id': newId(),
+          'day_id': dayId,
+          'item': _codes[item],
+          'opening': 0.0,
+          'incoming': 0.0,
+          'outgoing': 0.0,
+          'used': 0.0,
+          'counted': value,
+          'device_id': deviceId,
+          'created_at': stamp,
+          'updated_at': stamp,
+        });
+      }
+    });
+  }
+
   /// عجنات اليوم الفعالة (الأكبر حجماً أولاً).
   Future<List<BatchLine>> batches(String dayId) => _batches(_db, dayId);
 
@@ -180,6 +243,7 @@ class StockRepository {
     await _db.transaction((txn) async {
       await _writeBatches(txn, dayId, sizeKg, count, stamp);
       await _syncFlourUsed(txn, dayId, stamp);
+      await _syncYeastUsed(txn, dayId, stamp);
     });
   }
 
@@ -202,6 +266,7 @@ class StockRepository {
       await _writeBatches(txn, dayId, fromKg, 0, stamp);
       await _writeBatches(txn, dayId, toKg, count, stamp);
       await _syncFlourUsed(txn, dayId, stamp);
+      await _syncYeastUsed(txn, dayId, stamp);
     });
   }
 
@@ -294,7 +359,40 @@ class StockRepository {
     );
   }
 
+  /// «المستخدم» من الخميرة = عدد العجنات × الخميرة لكل عجنة (إن وُجد صف الخميرة لليوم).
+  Future<void> _syncYeastUsed(
+    DatabaseExecutor txn,
+    String dayId,
+    String stamp,
+  ) async {
+    final used = yeastUsedPacks(
+      batches: totalBatchCount(await _batches(txn, dayId)),
+      perBatch: await _yeastPerBatch(txn),
+    );
+    await txn.update(
+      'stock_daily',
+      {
+        'used': used,
+        'updated_at': stamp,
+        'synced': 0,
+        'device_id': deviceId,
+      },
+      where: 'day_id = ? AND item = ?',
+      whereArgs: [dayId, _codes[StockItem.yeast]],
+    );
+  }
+
+  /// الخميرة لكل عجنة: من الإعدادات، وإلا تتبع حجم العجنة المحفوظ (انظر [yeastPerBatchOf]).
+  Future<double> _yeastPerBatch(DatabaseExecutor txn) async {
+    final settings = SettingsRepository(txn, bakeryId: bakeryId, deviceId: deviceId);
+    return yeastPerBatchOf(
+      stored: await settings.getDouble(SettingKeys.yeastPerBatch),
+      batchKg: await settings.getDouble(SettingKeys.batchSizeKg),
+    );
+  }
+
   /// متبقي [code] في آخر يوم سابق لـ [date] كانت له حركة في هذا الصنف، أو null.
+  /// هو المتبقي الفعلي الذي عدّه الوكيل إن وُجد، وإلا المتبقي المحسوب.
   /// صف كله أصفار (فُتحت شاشته ولم يُكتب فيه شيء) لا يُعدّ يوماً سابقاً، فلا
   /// يفرض صفراً على الموجود أول اليوم.
   Future<double?> _previousClosing(
@@ -303,11 +401,12 @@ class StockRepository {
     String date,
   ) async {
     final rows = await txn.rawQuery(
-      'SELECT s.opening + s.incoming - s.outgoing - s.used AS closing '
+      'SELECT COALESCE(s.counted, s.opening + s.incoming - s.outgoing - s.used) AS closing '
       'FROM stock_daily s JOIN days d ON d.id = s.day_id '
       'WHERE d.bakery_id = ? AND d.date < ? AND s.item = ? '
       'AND s.cancelled_at IS NULL '
-      'AND (s.opening <> 0 OR s.incoming <> 0 OR s.outgoing <> 0 OR s.used <> 0) '
+      'AND (s.opening <> 0 OR s.incoming <> 0 OR s.outgoing <> 0 OR s.used <> 0 '
+      'OR s.counted IS NOT NULL) '
       'ORDER BY d.date DESC LIMIT 1',
       [bakeryId, date, code],
     );

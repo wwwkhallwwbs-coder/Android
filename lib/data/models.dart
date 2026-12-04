@@ -147,6 +147,7 @@ class StockLine {
     required this.incoming,
     required this.outgoing,
     required this.used,
+    this.counted,
   });
 
   final StockItem item;
@@ -154,4 +155,7 @@ class StockLine {
   final double incoming;
   final double outgoing;
   final double used;
+
+  /// المتبقي الفعلي الذي عدّه الوكيل (للخميرة)، أو null إن لم يعدّه.
+  final double? counted;
 }

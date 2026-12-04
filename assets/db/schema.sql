@@ -237,6 +237,8 @@ INSERT INTO stock_items (code, name_ar, unit) VALUES
 
 -- المتبقي = opening + incoming - outgoing - used (يُحسب في المشهد v_stock_closing)
 -- الدقيق: outgoing = شوالات خرجت من المخبز، used = مجموع (حجم العجنة × عددها) من kneading_batches
+-- الخميرة (باكو): used = عدد العجنات × الخميرة لكل عجنة (1 أو 0.75 من الإعدادات)
+-- counted = المتبقي الفعلي الذي عدّه الوكيل (NULL إن لم يعدّ)، وإن وُجد فهو موجود أول اليوم التالي
 -- opening لليوم الجديد = متبقي اليوم السابق (ينسخه التطبيق عند إنشاء اليوم)
 CREATE TABLE stock_daily (
   id TEXT PRIMARY KEY,
@@ -250,6 +252,7 @@ CREATE TABLE stock_daily (
   incoming REAL NOT NULL DEFAULT 0,
   outgoing REAL NOT NULL DEFAULT 0,
   used REAL NOT NULL DEFAULT 0,
+  counted REAL CHECK (counted IS NULL OR counted >= 0),
   cancelled_at TEXT,
   UNIQUE (day_id, item)
 );

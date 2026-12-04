@@ -165,23 +165,79 @@ void main() {
     expect(settings.saved[SettingKeys.windowPrice], 120);
   });
 
-  testWidgets('«إضافة موزع» تضيف صفاً باسم مبدئي', (tester) async {
+  testWidgets('«إضافة موزع» تفتح خانة الاسم مباشرة ويُضاف الموزع باسمه', (tester) async {
     useTallScreen(tester);
     final days = FakeDays()..seedDay(_today, loaves: _specSacks);
-    await show(tester, buildController(days, FakeDistribution(), FakeSettings()));
+    final distribution = FakeDistribution();
+    await show(tester, buildController(days, distribution, FakeSettings()));
 
     expect(find.byType(TextField), findsNWidgets(2));
     await tester.tap(find.text('إضافة موزع'));
     await settle(tester);
 
-    expect(find.text('الموزع الأول'), findsOneWidget);
+    // خانة الاسم ظاهرة فوراً وفارغة ومركَّز عليها، ولا موزع قبل كتابة اسمه.
+    expect(find.text('موزع جديد'), findsOneWidget);
+    expect(find.byKey(_nameKey), findsOneWidget);
+    final field = tester.widget<TextField>(find.byKey(_nameKey));
+    expect(field.autofocus, isTrue);
+    expect(field.controller!.text, '');
+    expect(await distribution.distributors(), isEmpty);
+
+    await tester.enterText(find.byKey(_nameKey), 'مطعم النيل');
+    await tester.tap(find.text('حفظ'));
+    await settle(tester);
+
+    expect(find.text('موزع جديد'), findsNothing);
+    expect(find.text('مطعم النيل'), findsOneWidget);
+    expect(find.text('الموزع الأول'), findsNothing);
     expect(find.byType(TextField), findsNWidgets(4));
 
     await tester.tap(find.text('إضافة موزع'));
     await settle(tester);
+    await tester.enterText(find.byKey(_nameKey), 'كافتيريا الجامعة');
+    await tester.tap(find.text('حفظ'));
+    await settle(tester);
 
-    expect(find.text('الموزع الثاني'), findsOneWidget);
+    expect(find.text('كافتيريا الجامعة'), findsOneWidget);
     expect(find.byType(TextField), findsNWidgets(6));
+  });
+
+  testWidgets('إضافة موزع: الاسم الفارغ والمكرر يُرفضان والنافذة تبقى مفتوحة', (tester) async {
+    useTallScreen(tester);
+    final days = FakeDays()..seedDay(_today, loaves: _specSacks);
+    final distribution = FakeDistribution()..seed('أحمد');
+    await show(tester, buildController(days, distribution, FakeSettings()));
+
+    await tester.tap(find.text('إضافة موزع'));
+    await settle(tester);
+    await tester.tap(find.text('حفظ'));
+    await settle(tester);
+    expect(find.text('اكتب اسم الموزع'), findsOneWidget);
+    expect(find.text('موزع جديد'), findsOneWidget);
+
+    await tester.enterText(find.byKey(_nameKey), 'أحمد');
+    await tester.tap(find.text('حفظ'));
+    await settle(tester);
+    expect(find.text('يوجد موزع بهذا الاسم'), findsOneWidget);
+    expect(find.text('موزع جديد'), findsOneWidget);
+    expect((await distribution.distributors()).length, 1);
+  });
+
+  testWidgets('إلغاء نافذة الإضافة لا يضيف موزعاً', (tester) async {
+    useTallScreen(tester);
+    final days = FakeDays()..seedDay(_today, loaves: _specSacks);
+    final distribution = FakeDistribution();
+    await show(tester, buildController(days, distribution, FakeSettings()));
+
+    await tester.tap(find.text('إضافة موزع'));
+    await settle(tester);
+    await tester.enterText(find.byKey(_nameKey), 'مطعم النيل');
+    await tester.tap(find.text('إلغاء'));
+    await settle(tester);
+
+    expect(find.text('موزع جديد'), findsNothing);
+    expect(await distribution.distributors(), isEmpty);
+    expect(find.byType(TextField), findsNWidgets(2));
   });
 
   testWidgets('الضغط على اسم الموزع يفتح نافذة التسمية ويحفظ الاسم الجديد', (tester) async {

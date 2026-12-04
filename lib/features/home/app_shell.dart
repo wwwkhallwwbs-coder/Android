@@ -41,6 +41,8 @@ class AppShell extends StatefulWidget {
     required this.tabs,
     required this.bakeryName,
     required this.onSettings,
+    required this.onContact,
+    required this.onPrivacy,
     required this.onLock,
   });
 
@@ -49,6 +51,10 @@ class AppShell extends StatefulWidget {
 
   /// يفتح الإعدادات، ويُحدَّث القسم الحالي بعد الرجوع منها.
   final Future<void> Function() onSettings;
+
+  /// يفتح «التواصل مع المطور» و«الخصوصية وإخلاء المسؤولية» (من القائمة ⋮).
+  final VoidCallback onContact;
+  final VoidCallback onPrivacy;
   final VoidCallback onLock;
 
   @override
@@ -123,6 +129,8 @@ class AppShellState extends State<AppShell> {
     return ShellActions(
       bakeryName: widget.bakeryName,
       onSettings: _openSettings,
+      onContact: widget.onContact,
+      onPrivacy: widget.onPrivacy,
       onLock: widget.onLock,
       child: Scaffold(
         backgroundColor: pageBackground,

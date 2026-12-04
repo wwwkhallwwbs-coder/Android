@@ -10,6 +10,9 @@ abstract final class SettingKeys {
   static const String batchSizeKg = 'batch_size_kg';
   static const String sackSizeKg = 'sack_size_kg';
 
+  /// الخميرة لكل عجنة بالباكو: 1 (كامل) أو 0.75 (إلا ربع).
+  static const String yeastPerBatch = 'yeast_per_batch';
+
   /// أجر العجنة الواحدة لكل عجان، وللفران، وللطاولجي (تُنسخ إلى اليوم عند فتحه).
   static const String kneaderRate = 'kneader_rate';
   static const String bakerRate = 'baker_rate';

@@ -34,6 +34,8 @@ void main() {
   late _FakeDayController first;
   late _FakeDayController second;
   late int settingsCalls;
+  late int contactCalls;
+  late int privacyCalls;
   late int lockCalls;
 
   ShellTab tab(String label, AccentColors accent, _FakeDayController? controller) {
@@ -65,6 +67,8 @@ void main() {
     first = _FakeDayController('2026-11-24');
     second = _FakeDayController();
     settingsCalls = 0;
+    contactCalls = 0;
+    privacyCalls = 0;
     lockCalls = 0;
   });
 
@@ -76,6 +80,8 @@ void main() {
           onSettings: () async {
             settingsCalls++;
           },
+          onContact: () => contactCalls++,
+          onPrivacy: () => privacyCalls++,
           onLock: () => lockCalls++,
           tabs: [
             tab('الإنتاج', productionAccent, first),
@@ -188,6 +194,32 @@ void main() {
     expect(find.byKey(const ValueKey<String>('next-section')), findsNothing);
   });
 
+  testWidgets('القائمة: التواصل مع المطور يفتح شاشته', (tester) async {
+    await show(tester);
+
+    await tester.tap(find.byTooltip('القائمة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('التواصل مع المطور'));
+    await tester.pumpAndSettle();
+
+    expect(contactCalls, 1);
+    expect(privacyCalls, 0);
+    expect(settingsCalls, 0);
+  });
+
+  testWidgets('القائمة: الخصوصية وإخلاء المسؤولية تفتح شاشتها', (tester) async {
+    await show(tester);
+
+    await tester.tap(find.byTooltip('القائمة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('الخصوصية وإخلاء المسؤولية'));
+    await tester.pumpAndSettle();
+
+    expect(privacyCalls, 1);
+    expect(contactCalls, 0);
+    expect(lockCalls, 0);
+  });
+
   testWidgets('القائمة: اسم المخبز والإعدادات وقفل التطبيق', (tester) async {
     await show(tester);
 
@@ -195,6 +227,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('مخبز التجربة'), findsOneWidget);
     expect(find.text('الإعدادات'), findsOneWidget);
+    expect(find.text('التواصل مع المطور'), findsOneWidget);
+    expect(find.text('الخصوصية وإخلاء المسؤولية'), findsOneWidget);
     expect(find.text('قفل التطبيق'), findsOneWidget);
 
     await tester.tap(find.text('الإعدادات'));

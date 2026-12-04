@@ -383,6 +383,41 @@ double stockClosing({
   return opening + incoming - outgoing - used;
 }
 
+/// الخميرة (بالباكو) في العجنة الواحدة: باكو كامل، أو إلا ربع (ثلاثة أرباع باكو).
+/// يختارها الوكيل في الإعدادات، وتُحسب منها الخميرة المستخدمة تلقائياً.
+const double yeastFullPack = 1;
+const double yeastThreeQuartersPack = 0.75;
+
+/// الخميرة لكل عجنة: المحفوظ في الإعدادات إن كان 1 أو 0.75، وإلا فتتبع حجم العجنة
+/// (عجين إلا ربع 37.5 كجم ← إلا ربع، وغيره ← كامل).
+double yeastPerBatchOf({double? stored, double? batchKg}) {
+  if (stored != null && (stored == yeastFullPack || stored == yeastThreeQuartersPack)) {
+    return stored;
+  }
+  return batchKg == 37.5 ? yeastThreeQuartersPack : yeastFullPack;
+}
+
+/// عدد العجنات الكلي في اليوم (كل الأحجام).
+int totalBatchCount(Iterable<BatchLine> batches) {
+  var total = 0;
+  for (final batch in batches) {
+    total += batch.count;
+  }
+  return total;
+}
+
+/// الخميرة المستخدمة (باكو) = عدد العجنات × الخميرة لكل عجنة.
+double yeastUsedPacks({required int batches, required double perBatch}) {
+  return batches * perBatch;
+}
+
+/// عجز الخميرة (باكو): كم نقص المتبقي الفعلي (الذي عدّه الوكيل) عن المحسوب.
+/// صفر إن لم ينقص. مقرَّب لخانتين فلا يظهر كسر عائم.
+double yeastShortfall({required double expectedClosing, required double counted}) {
+  final diff = ((expectedClosing - counted) * 100).round() / 100;
+  return diff > 0 ? diff : 0;
+}
+
 /// أرقام يوم مقفل تدخل في حساب الشهر: العيش الكلي ولقطة الحساب المحفوظة.
 class DayFigures {
   const DayFigures({required this.totalLoaves, required this.account});

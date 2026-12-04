@@ -11,6 +11,9 @@ import '../production/production_controller.dart' show lockedDayMessage;
 
 /// حالة شاشة «المخزون»: الدقيق والخميرة والغاز لليوم المعروض.
 ///
+/// الخميرة بالباكو: «المستخدم» منها يُحسب من العجنات (عدد العجنات × الخميرة لكل
+/// عجنة من الإعدادات) ولا يكتبه الوكيل، وللوكيل أن يكتب «المتبقي الفعلي» الذي عدّه
+/// فيقارنه التطبيق بالمحسوب ويُنبّه إن نقص.
 /// الدقيق يُخزَّن بالكيلو ويُعرض بالشوال (حجم الشوال 50 أو 25 كجم من
 /// الإعدادات)، فكل كتابة للدقيق بالشوال تُحوَّل هنا إلى كجم. «المستخدم»
 /// (المعجون) من الدقيق لا يكتبه الوكيل هنا: يأتي من العجنات التي تُسجَّل في
@@ -74,6 +77,9 @@ class StockController extends ChangeNotifier implements DayScreenController {
   /// حجم الشوال (كجم) المستعمل في العرض: 50 أو 25.
   double sackKg = 50;
 
+  /// الخميرة لكل عجنة بالباكو (1 كامل أو 0.75 إلا ربع) من الإعدادات.
+  double yeastPerBatch = yeastFullPack;
+
   String get today => formatDate(_clock());
 
   bool get isToday => date == today;
@@ -97,6 +103,32 @@ class StockController extends ChangeNotifier implements DayScreenController {
   double get kneadedKg => kneadedFlourKg(batches);
 
   double get kneadedSacks => sacksOf(kneadedKg);
+
+  /// عدد عجنات اليوم (كل الأحجام).
+  int get batchCount => totalBatchCount(batches);
+
+  /// المتبقي الفعلي من الخميرة الذي عدّه الوكيل، أو null إن لم يعدّه.
+  double? get yeastCounted => yeast?.counted;
+
+  /// كم باكو نقص المتبقي الفعلي عن المحسوب، أو null إن لم يعدّ الوكيل. الصفر: لا عجز.
+  double? get yeastShortfallPacks {
+    final line = yeast;
+    final counted = line?.counted;
+    if (line == null || counted == null) {
+      return null;
+    }
+    return yeastShortfall(expectedClosing: closingOf(line), counted: counted);
+  }
+
+  /// كم باكو زاد المتبقي الفعلي عن المحسوب (غالباً وارد لم يُسجَّل)، أو null.
+  double? get yeastSurplusPacks {
+    final line = yeast;
+    final counted = line?.counted;
+    if (line == null || counted == null) {
+      return null;
+    }
+    return yeastShortfall(expectedClosing: counted, counted: closingOf(line));
+  }
 
   /// يحوّل كجم دقيق إلى أشولة بحجم الشوال المختار.
   double sacksOf(double kg) => kgToSacks(kg, sackKg);
@@ -208,8 +240,18 @@ class StockController extends ChangeNotifier implements DayScreenController {
       if (item == StockItem.flour) {
         throw ArgumentError('الدقيق يُكتب بالشوال (setFlour)');
       }
+      if (item == StockItem.yeast && field == StockField.used) {
+        throw ArgumentError('الخميرة المستخدمة تُحسب من العجنات');
+      }
       _checkOpening(item, field);
       await _stock.setField(current.id, item, field, value);
+    });
+  }
+
+  /// يكتب المتبقي الفعلي من الخميرة الذي عدّه الوكيل، أو يمسحه بـ null.
+  Future<void> setYeastCounted(double? value) {
+    return _write((current) async {
+      await _stock.setCounted(current.id, StockItem.yeast, value);
     });
   }
 
@@ -269,6 +311,10 @@ class StockController extends ChangeNotifier implements DayScreenController {
   Future<void> _refresh() async {
     final size = await _settings.getDouble(SettingKeys.sackSizeKg);
     sackKg = (size == 25 || size == 50) ? size! : 50;
+    yeastPerBatch = yeastPerBatchOf(
+      stored: await _settings.getDouble(SettingKeys.yeastPerBatch),
+      batchKg: await _settings.getDouble(SettingKeys.batchSizeKg),
+    );
 
     final found = await _days.find(date);
     day = found;

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:makhbazak/app/app_controller.dart';
+import 'package:makhbazak/core/privacy.dart';
 import 'package:makhbazak/core/pin_service.dart';
 import 'package:makhbazak/core/secret_store.dart';
 import 'package:makhbazak/data/app_database.dart';
@@ -35,8 +36,12 @@ void main() {
       path: inMemoryDatabasePath,
       factory: databaseFactoryFfi,
     );
-    secrets = MemorySecretStore({deviceCodeKey: _device});
     now = DateTime(2026, 11, 24, 10);
+    // المستخدم وافق على الخصوصية مسبقاً في أغلب الاختبارات.
+    secrets = MemorySecretStore({
+      deviceCodeKey: _device,
+      privacyConsentKey: privacyConsentRecord(now),
+    });
   });
 
   tearDown(() async {
@@ -51,7 +56,7 @@ void main() {
       );
 
   test('أول تشغيل: يحتاج تفعيلاً، ويولّد كود جهاز ويحفظه', () async {
-    secrets = MemorySecretStore();
+    secrets = MemorySecretStore({privacyConsentKey: privacyConsentRecord(now)});
     final first = await openController();
     expect(first.stage, AppStage.needsActivation);
     expect(RegExp(r'^[A-Z2-7]{10}$').hasMatch(first.deviceCode), isTrue);
@@ -59,6 +64,51 @@ void main() {
     // إعادة الفتح تعطي الكود نفسه، فلا يتغير على المستخدم.
     final second = await openController();
     expect(second.deviceCode, first.deviceCode);
+  });
+
+  test('أول تشغيل بلا موافقة: تُطلب الخصوصية قبل التفعيل', () async {
+    secrets = MemorySecretStore();
+    final controller = await openController();
+    expect(controller.stage, AppStage.needsConsent);
+    expect(controller.privacyConsentAt, isNull);
+  });
+
+  test('الموافقة تُحفظ ثم تنقل التطبيق إلى التفعيل، وتبقى بعد إعادة الفتح', () async {
+    secrets = MemorySecretStore();
+    final controller = await openController();
+    var notifications = 0;
+    controller.addListener(() => notifications++);
+
+    await controller.acceptPrivacy(now: now);
+
+    expect(controller.stage, AppStage.needsActivation);
+    expect(controller.privacyConsentAt, now);
+    expect(notifications, 1);
+    expect(
+      await secrets.read(privacyConsentKey),
+      privacyConsentRecord(now),
+    );
+
+    final reopened = await openController();
+    expect(reopened.stage, AppStage.needsActivation);
+    expect(reopened.privacyConsentAt?.toUtc(), now.toUtc());
+  });
+
+  test('موافقة على نسخة أقدم من النص أو تالفة تُطلب من جديد', () async {
+    secrets = MemorySecretStore({privacyConsentKey: '0|${now.toUtc().toIso8601String()}'});
+    expect((await openController()).stage, AppStage.needsConsent);
+
+    secrets = MemorySecretStore({privacyConsentKey: 'تالف'});
+    expect((await openController()).stage, AppStage.needsConsent);
+  });
+
+  test('الرفض لا يحفظ شيئاً: يبقى التطبيق عند الموافقة', () async {
+    secrets = MemorySecretStore();
+    final controller = await openController();
+    expect(controller.stage, AppStage.needsConsent);
+    expect(await secrets.read(privacyConsentKey), isNull);
+    // لا يمكن تفعيل ولا فتح مستودعات قبل الموافقة.
+    expect(() => controller.settings, throwsStateError);
   });
 
   test('رمز خاطئ يُرفض برسالة موحدة ولا تتغير المرحلة', () async {
@@ -69,7 +119,10 @@ void main() {
   });
 
   test('رمز مربوط بجهاز آخر يُرفض بنفس الرسالة', () async {
-    secrets = MemorySecretStore({deviceCodeKey: 'K7QZ2MWD4B'});
+    secrets = MemorySecretStore({
+      deviceCodeKey: 'K7QZ2MWD4B',
+      privacyConsentKey: privacyConsentRecord(now),
+    });
     final controller = await openController();
     expect(await controller.submitActivationCode(_code), invalidActivationMessage);
     expect(controller.stage, AppStage.needsActivation);
@@ -167,12 +220,17 @@ void main() {
     expect(controller.stage, AppStage.needsSetup);
   });
 
-  test('تخطي التفعيل للتجربة يعمل في نسخ التجربة والاختبار', () async {
-    final controller = await openController(key: const <int>[]);
-    controller.skipActivationForTesting();
-    expect(controller.stage, AppStage.needsSetup);
-    await controller.completeSetup(bakeryName: 'مخبز', agentName: 'وكيل', now: now);
-    expect(controller.stage, AppStage.needsPin);
+  test('لا طريق لتخطي التفعيل: بلا رمز صالح يبقى التطبيق في مرحلة التفعيل', () async {
+    final controller = await openController();
+    expect(controller.stage, AppStage.needsActivation);
+    final error = await controller.submitActivationCode('MKZ1-AAAAA-AAAAA');
+    expect(error, invalidActivationMessage);
+    expect(controller.stage, AppStage.needsActivation);
+    await expectLater(
+      controller.completeSetup(bakeryName: 'مخبز', agentName: 'وكيل', now: now),
+      throwsStateError,
+    );
+    expect(controller.stage, AppStage.needsActivation);
   });
 
   test('بعد الإعداد تعمل الإعدادات والأيام على مخبز الجهاز', () async {

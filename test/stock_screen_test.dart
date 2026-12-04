@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:makhbazak/data/models.dart';
+import 'package:makhbazak/data/settings_repository.dart';
 import 'package:makhbazak/features/stock/stock_controller.dart';
 import 'package:makhbazak/features/stock/stock_screen.dart';
 
@@ -28,12 +29,14 @@ void main() {
   late FakeStock stock;
   late FakeSettings settings;
 
-  /// يوم مفتوح بأرقام التصميم.
+  /// يوم مفتوح بأرقام التصميم. الخميرة: 12 − (10 عجنات × 0.75) = 4.5 باكو.
   DayRecord seedDesignDay({bool locked = false}) {
     final day = days.seedDay(_today, locked: locked);
+    stock.yeastPerBatch = 0.75;
+    settings.saved[SettingKeys.yeastPerBatch] = 0.75;
     stock
       ..seedLine(day.id, StockItem.flour, opening: 2000, incoming: 1000, outgoing: 100)
-      ..seedLine(day.id, StockItem.yeast, opening: 12, used: 3)
+      ..seedLine(day.id, StockItem.yeast, opening: 12)
       ..seedLine(day.id, StockItem.gas, opening: 6, used: 1)
       ..seedBatches(day.id, 50, 10);
     return day;
@@ -107,7 +110,8 @@ void main() {
     expect(find.byKey(const ValueKey<String>('extra-batch')), findsNothing);
 
     expect(find.text('الخميرة'), findsOneWidget);
-    expect(shown(tester, 'yeast-closing'), '9');
+    expect(shown(tester, 'yeast-used'), '7.5');
+    expect(shown(tester, 'yeast-closing'), '4.5');
     expect(find.text('الغاز'), findsOneWidget);
     expect(shown(tester, 'gas-closing'), '5');
   });
@@ -186,7 +190,93 @@ void main() {
     expect(find.text('كان: من متبقي أمس تلقائياً'), findsNothing);
     // الوارد والصادر يبقيان قابلين للكتابة.
     expect(fieldOf('flour-incoming'), findsOneWidget);
-    expect(fieldOf('yeast-used'), findsOneWidget);
+    expect(fieldOf('yeast-incoming'), findsOneWidget);
+  });
+
+  testWidgets('الخميرة المستخدمة تلقائية من العجنات: بلا خانة، مع سطر الشرح', (tester) async {
+    useTallScreen(tester);
+    seedDesignDay();
+    await show(tester);
+
+    expect(fieldOf('yeast-used'), findsNothing);
+    expect(shown(tester, 'yeast-used'), '7.5');
+    expect(textOf(tester, 'yeast-used-note'), 'المستخدم تلقائي: 10 عجنة × 0.75 باكو');
+  });
+
+  testWidgets('المتبقي الفعلي أقل من المحسوب: تنبيه «العجانين عشقو» بالفرق', (tester) async {
+    useTallScreen(tester);
+    final day = seedDesignDay();
+    await show(tester);
+
+    // لا عدّ بعد: خانة فارغة ولا تنبيه.
+    expect(fieldText(tester, 'yeast-counted'), '');
+    expect(find.byKey(const ValueKey<String>('yeast-shortfall')), findsNothing);
+
+    await tester.enterText(fieldOf('yeast-counted'), '3');
+    await settle(tester);
+
+    // المحسوب 4.5، والفعلي 3: الفرق 1.5.
+    expect(find.text('العجانين عشقو ب 1.5 باكو'), findsOneWidget);
+    expect(shown(tester, 'yeast-closing'), '4.5');
+
+    await tester.enterText(fieldOf('yeast-counted'), '0');
+    await settle(tester);
+    expect(find.text('العجانين عشقو ب 4.5 باكو'), findsOneWidget);
+
+    await tester.enterText(fieldOf('yeast-counted'), '4.5');
+    await settle(tester);
+    expect(find.byKey(const ValueKey<String>('yeast-shortfall')), findsNothing);
+
+    await tester.enterText(fieldOf('yeast-counted'), '4.25');
+    await settle(tester);
+    expect(find.text('العجانين عشقو ب 0.25 باكو'), findsOneWidget);
+
+    await tester.enterText(fieldOf('yeast-counted'), '');
+    await settle(tester);
+    expect(find.byKey(const ValueKey<String>('yeast-shortfall')), findsNothing);
+    final saved = (await stock.lines(day.id)).firstWhere((l) => l.item == StockItem.yeast);
+    expect(saved.counted, isNull);
+  });
+
+  testWidgets('المتبقي الفعلي أكثر من المحسوب: ملاحظة هادئة لا تحذير', (tester) async {
+    useTallScreen(tester);
+    seedDesignDay();
+    await show(tester);
+
+    await tester.enterText(fieldOf('yeast-counted'), '6');
+    await settle(tester);
+
+    expect(find.byKey(const ValueKey<String>('yeast-shortfall')), findsNothing);
+    expect(
+      textOf(tester, 'yeast-surplus'),
+      'المتبقي الفعلي أكثر من المحسوب بـ 1.5 باكو. راجع الوارد.',
+    );
+  });
+
+  testWidgets('يوم مقفل: المتبقي الفعلي المحفوظ يُعرض للقراءة مع التنبيه', (tester) async {
+    useTallScreen(tester);
+    final day = seedDesignDay(locked: true);
+    stock.seedCounted(day.id, StockItem.yeast, 3);
+    await show(tester);
+
+    expect(find.byType(TextField), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('yeast-counted')),
+        matching: find.text('3'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('العجانين عشقو ب 1.5 باكو'), findsOneWidget);
+  });
+
+  testWidgets('يوم مقفل بلا عدّ: لا صف للمتبقي الفعلي', (tester) async {
+    useTallScreen(tester);
+    seedDesignDay(locked: true);
+    await show(tester);
+
+    expect(find.byKey(const ValueKey<String>('yeast-counted')), findsNothing);
+    expect(find.text('المتبقي الفعلي'), findsNothing);
   });
 
   testWidgets('أول يوم: كل «الموجود» قابل للكتابة بلا إشارة', (tester) async {

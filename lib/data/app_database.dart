@@ -8,7 +8,9 @@ import '../core/sql_script.dart';
 const String schemaAsset = 'assets/db/schema.sql';
 
 /// رقم إصدار القاعدة. يزيد مع كل تعديل على المخطط (مع كتابة ترحيل).
-const int schemaVersion = 1;
+///
+/// 2: عمود `stock_daily.counted` (المتبقي الفعلي الذي عدّه الوكيل، للخميرة).
+const int schemaVersion = 2;
 
 /// يقرأ نص المخطط من أصول التطبيق.
 Future<String> loadSchemaAsset() => rootBundle.loadString(schemaAsset);
@@ -41,6 +43,19 @@ Future<Database> openAppDatabase({
           await db.execute(statement);
         }
       },
+      onUpgrade: upgradeSchema,
     ),
   );
+}
+
+/// ترحيل قاعدة قائمة إلى [schemaVersion]. كل خطوة تعمل مرة واحدة لمن كان أقدم منها،
+/// فالتطبيق المنشور يحتفظ ببيانات أصحابه عند التحديث. عند تعديل المخطط: ارفع
+/// [schemaVersion] وأضف خطوة هنا وعدّل `assets/db/schema.sql` ليطابقها.
+Future<void> upgradeSchema(Database db, int oldVersion, int newVersion) async {
+  if (oldVersion < 2) {
+    await db.execute(
+      'ALTER TABLE stock_daily ADD COLUMN counted REAL '
+      'CHECK (counted IS NULL OR counted >= 0)',
+    );
+  }
 }

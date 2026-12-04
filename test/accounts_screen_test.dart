@@ -4,7 +4,6 @@ import 'package:makhbazak/data/models.dart';
 import 'package:makhbazak/data/remittance_repository.dart';
 import 'package:makhbazak/features/accounts/accounts_controller.dart';
 import 'package:makhbazak/features/accounts/accounts_screen.dart';
-import 'package:makhbazak/features/accounts/receipt_photos.dart';
 import 'package:makhbazak/features/production/production_controller.dart'
     show lockedDayMessage;
 
@@ -502,34 +501,38 @@ void main() {
       await settle(tester);
     }
 
-    testWidgets('أزرار الالتقاط والمعرض تظهر مع التحويل البنكي فقط', (tester) async {
+    testWidgets('زر اختيار الصورة من المعرض يظهر مع التحويل البنكي فقط، ولا كاميرا', (tester) async {
       useTallScreen(tester);
       seedDesignDay();
       await show(tester, receiptsFake: receipts);
 
-      expect(find.byKey(const ValueKey<String>('receipt-camera')), findsNothing);
       expect(find.byKey(const ValueKey<String>('receipt-gallery')), findsNothing);
 
       await chooseBank(tester);
 
       expect(find.text('صورة الإشعار'), findsOneWidget);
-      expect(find.byKey(const ValueKey<String>('receipt-camera')), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('receipt-gallery')), findsOneWidget);
+      expect(find.text('اختيار صورة من المعرض'), findsOneWidget);
+      // لا خيار كاميرا: لا مفتاح ولا نص التقاط.
+      expect(find.byKey(const ValueKey<String>('receipt-camera')), findsNothing);
+      expect(find.text('التقاط صورة'), findsNothing);
+      expect(find.byIcon(Icons.photo_camera_outlined), findsNothing);
       expect(find.byKey(const ValueKey<String>('receipt-thumb')), findsNothing);
     });
 
-    testWidgets('التقاط صورة: تظهر مصغّرتها، ويُحفظ التحويل بها بلا رقم عملية', (tester) async {
+    testWidgets('اختيار صورة: تظهر مصغّرتها، ويُحفظ التحويل بها بلا رقم عملية', (tester) async {
       useTallScreen(tester);
       seedDesignDay();
       receipts.nextPath = photo;
       await show(tester, receiptsFake: receipts);
       await chooseBank(tester);
 
-      await tapKey(tester, 'receipt-camera');
+      await tapKey(tester, 'receipt-gallery');
 
-      expect(receipts.lastSource, ReceiptSource.camera);
+      expect(receipts.pickCount, 1);
       expect(find.byKey(const ValueKey<String>('receipt-thumb')), findsOneWidget);
       expect(textOf(tester, 'receipt-attached'), 'تم إرفاق الصورة');
+      expect(find.text('اختيار صورة أخرى من المعرض'), findsOneWidget);
 
       await tester.enterText(amountField(), '586000');
       await save(tester);
@@ -540,19 +543,6 @@ void main() {
       expect(textOf(tester, 'remit-ok'), 'تم حفظ التوريدة، وهي مطابقة للمطلوب.');
     });
 
-    testWidgets('الاختيار من المعرض', (tester) async {
-      useTallScreen(tester);
-      seedDesignDay();
-      receipts.nextPath = photo;
-      await show(tester, receiptsFake: receipts);
-      await chooseBank(tester);
-
-      await tapKey(tester, 'receipt-gallery');
-
-      expect(receipts.lastSource, ReceiptSource.gallery);
-      expect(find.byKey(const ValueKey<String>('receipt-thumb')), findsOneWidget);
-    });
-
     testWidgets('إلغاء الاختيار لا يرفق شيئاً', (tester) async {
       useTallScreen(tester);
       seedDesignDay();
@@ -560,20 +550,20 @@ void main() {
       await show(tester, receiptsFake: receipts);
       await chooseBank(tester);
 
-      await tapKey(tester, 'receipt-camera');
+      await tapKey(tester, 'receipt-gallery');
 
       expect(receipts.pickCount, 1);
       expect(find.byKey(const ValueKey<String>('receipt-thumb')), findsNothing);
     });
 
-    testWidgets('فشل الالتقاط (كاميرا غير متاحة): رسالة ولا إرفاق', (tester) async {
+    testWidgets('فشل الاختيار من المعرض: رسالة ولا إرفاق', (tester) async {
       useTallScreen(tester);
       seedDesignDay();
-      receipts.failWith = StateError('no camera');
+      receipts.failWith = StateError('no gallery');
       await show(tester, receiptsFake: receipts);
       await chooseBank(tester);
 
-      await tapKey(tester, 'receipt-camera');
+      await tapKey(tester, 'receipt-gallery');
 
       expect(find.textContaining('تعذر إرفاق الصورة'), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('receipt-thumb')), findsNothing);
@@ -585,7 +575,7 @@ void main() {
       receipts.nextPath = photo;
       await show(tester, receiptsFake: receipts);
       await chooseBank(tester);
-      await tapKey(tester, 'receipt-camera');
+      await tapKey(tester, 'receipt-gallery');
 
       await tapKey(tester, 'receipt-remove');
       expect(find.byKey(const ValueKey<String>('receipt-thumb')), findsNothing);
@@ -603,7 +593,7 @@ void main() {
       receipts.nextPath = photo;
       await show(tester, receiptsFake: receipts);
       await chooseBank(tester);
-      await tapKey(tester, 'receipt-camera');
+      await tapKey(tester, 'receipt-gallery');
 
       await tester.tap(
         find.descendant(
@@ -655,7 +645,7 @@ void main() {
 
       expect(find.text('تحويل بنكي'), findsOneWidget);
       expect(textOf(tester, 'receipt-attached'), 'صورة الإشعار مرفقة');
-      expect(find.byKey(const ValueKey<String>('receipt-camera')), findsNothing);
+      expect(find.byKey(const ValueKey<String>('receipt-gallery')), findsNothing);
       expect(find.byKey(const ValueKey<String>('receipt-remove')), findsNothing);
 
       await tapKey(tester, 'receipt-thumb');

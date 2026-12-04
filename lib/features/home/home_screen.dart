@@ -5,11 +5,14 @@ import '../accounts/accounts_controller.dart';
 import '../accounts/accounts_screen.dart';
 import '../accounts/receipt_photos.dart';
 import '../common/day_widgets.dart';
+import '../contact/contact_screen.dart';
+import '../contact/external_links.dart';
 import '../distribution/distribution_controller.dart';
 import '../distribution/distribution_screen.dart';
 import '../expenses/expenses_controller.dart';
 import '../expenses/expenses_screen.dart';
 import '../history/history_controller.dart';
+import '../privacy/privacy_screen.dart';
 import '../production/production_controller.dart';
 import '../production/production_screen.dart';
 import '../settings/settings_screen.dart';
@@ -18,11 +21,19 @@ import '../stock/stock_screen.dart';
 import 'app_shell.dart';
 
 /// الشاشة الرئيسية: شريط تنقل سفلي بخمسة أقسام (الإنتاج، التوزيع، المصروفات،
-/// الحساب، المخزون)، لكل قسم لونه. الإعدادات وقفل التطبيق في قائمة ⋮ بالترويسة.
+/// الحساب، المخزون)، لكل قسم لونه. الإعدادات والتواصل مع المطور والخصوصية وقفل
+/// التطبيق في قائمة ⋮ بالترويسة.
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.controller});
+  const HomeScreen({
+    super.key,
+    required this.controller,
+    this.links = const DeviceExternalLinks(),
+  });
 
   final AppController controller;
+
+  /// فتح واتساب والبريد (يستبدله الاختبار).
+  final ExternalLinks links;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -78,12 +89,30 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _openSettings() async {
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
-        builder: (_) => SettingsScreen(controller: widget.controller),
+        builder: (_) => SettingsScreen(settings: widget.controller.settings),
       ),
     );
     if (saved == true && mounted) {
       _shellKey.currentState?.selectTab(0);
     }
+  }
+
+  /// «التواصل مع المطور»: واتساب وبريد.
+  void _openContact() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => ContactScreen(links: widget.links),
+      ),
+    );
+  }
+
+  /// «الخصوصية وإخلاء المسؤولية» للقراءة، مع تاريخ موافقة المستخدم.
+  void _openPrivacy() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => PrivacyScreen(acceptedAt: widget.controller.privacyConsentAt),
+      ),
+    );
   }
 
   // المتحكم يُنشأ مرة واحدة عند أول فتح للقسم، والشاشة تتخلص منه.
@@ -174,6 +203,8 @@ class _HomeScreenState extends State<HomeScreen> {
       tabs: _tabs,
       bakeryName: widget.controller.bakeryName ?? 'مخبزك',
       onSettings: _openSettings,
+      onContact: _openContact,
+      onPrivacy: _openPrivacy,
       onLock: widget.controller.lock,
     );
   }

@@ -4,6 +4,7 @@ import '../features/activation/activation_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/pin/create_pin_screen.dart';
 import '../features/pin/enter_pin_screen.dart';
+import '../features/privacy/privacy_screen.dart';
 import '../features/setup/setup_screen.dart';
 import '../features/splash/splash_screen.dart';
 import 'app_controller.dart';
@@ -115,6 +116,8 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
       listenable: controller,
       builder: (context, _) {
         switch (controller.stage) {
+          case AppStage.needsConsent:
+            return PrivacyScreen(onAccept: controller.acceptPrivacy);
           case AppStage.needsActivation:
             return ActivationScreen(controller: controller);
           case AppStage.needsSetup:

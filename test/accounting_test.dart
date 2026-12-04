@@ -504,4 +504,43 @@ void main() {
       expect(month.agentDue, 651700);
     });
   });
+
+  group('الخميرة: باكو كامل أو إلا ربع', () {
+    test('الخميرة لكل عجنة: المحفوظ إن كان 1 أو 0.75، وإلا تتبع حجم العجنة', () {
+      expect(yeastPerBatchOf(stored: 1, batchKg: 37.5), 1);
+      expect(yeastPerBatchOf(stored: 0.75, batchKg: 50), 0.75);
+      expect(yeastPerBatchOf(stored: null, batchKg: 37.5), 0.75);
+      expect(yeastPerBatchOf(stored: null, batchKg: 50), 1);
+      expect(yeastPerBatchOf(stored: null, batchKg: null), 1);
+      // قيمة غير معتمدة تُهمل وتتبع حجم العجنة.
+      expect(yeastPerBatchOf(stored: 0.5, batchKg: 37.5), 0.75);
+      expect(yeastPerBatchOf(stored: 2, batchKg: 50), 1);
+    });
+
+    test('المستخدم = عدد العجنات × الخميرة لكل عجنة', () {
+      expect(yeastUsedPacks(batches: 6, perBatch: 0.75), 4.5);
+      expect(yeastUsedPacks(batches: 10, perBatch: 1), 10);
+      expect(yeastUsedPacks(batches: 0, perBatch: 0.75), 0);
+    });
+
+    test('عدد العجنات الكلي من كل الأحجام', () {
+      expect(totalBatchCount(const <BatchLine>[]), 0);
+      expect(
+        totalBatchCount(const [
+          BatchLine(sizeKg: 50, count: 6),
+          BatchLine(sizeKg: 25, count: 1),
+        ]),
+        7,
+      );
+    });
+
+    test('العجز: المحسوب − الفعلي إن نقص، وصفر إن لم ينقص', () {
+      expect(yeastShortfall(expectedClosing: 5.5, counted: 4), 1.5);
+      expect(yeastShortfall(expectedClosing: 5.5, counted: 0), 5.5);
+      expect(yeastShortfall(expectedClosing: 5.5, counted: 5.5), 0);
+      expect(yeastShortfall(expectedClosing: 5.5, counted: 7), 0);
+      // لا يظهر كسر عائم: 0.3 − 0.1 = 0.19999999999999998 في الحساب العائم.
+      expect(yeastShortfall(expectedClosing: 0.3, counted: 0.1), 0.2);
+    });
+  });
 }

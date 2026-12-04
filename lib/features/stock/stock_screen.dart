@@ -301,6 +301,115 @@ class _QtyFieldState extends State<_QtyField> {
   }
 }
 
+/// خانة «المتبقي الفعلي» من الخميرة: كمية عدّها الوكيل بيده. الفارغ يعني «لم يُعدّ»،
+/// والصفر عدٌّ صحيح (لم يبق شيء). تحفظ مع كل كتابة صالحة وتعيد كتابة المحفوظ عند تركها.
+class _CountField extends StatefulWidget {
+  const _CountField({
+    super.key,
+    required this.value,
+    required this.editable,
+    required this.onChanged,
+  });
+
+  final double? value;
+  final bool editable;
+  final ValueChanged<double?> onChanged;
+
+  @override
+  State<_CountField> createState() => _CountFieldState();
+}
+
+class _CountFieldState extends State<_CountField> {
+  late final TextEditingController _text =
+      TextEditingController(text: _display(widget.value));
+  final FocusNode _focus = FocusNode();
+
+  /// آخر قيمة أرسلناها للحفظ (القراءة من القاعدة تتأخر عن الكتابة).
+  late double? _sent = widget.value;
+
+  String _display(double? value) => value == null ? '' : _plain(value);
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(_onFocusChanged);
+  }
+
+  @override
+  void didUpdateWidget(_CountField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_focus.hasFocus && widget.value != oldWidget.value) {
+      _sent = widget.value;
+      final want = _display(widget.value);
+      if (_text.text != want) {
+        _text.text = want;
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _focus.removeListener(_onFocusChanged);
+    _focus.dispose();
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _onFocusChanged() {
+    if (_focus.hasFocus) {
+      return;
+    }
+    final want = _display(_sent);
+    if (_text.text != want) {
+      _text.text = want;
+    }
+  }
+
+  void _changed(String value) {
+    if (value.trim().isEmpty) {
+      if (_sent != null) {
+        _sent = null;
+        widget.onChanged(null);
+      }
+      return;
+    }
+    final parsed = parseDecimal(value);
+    if (parsed != null && parsed != _sent) {
+      _sent = parsed;
+      widget.onChanged(parsed);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.editable) {
+      return Container(
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: const Color(0xFFF6F2EA),
+          border: Border.all(color: borderColor),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: _Num(widget.value == null ? '—' : _plain(widget.value!), size: 15),
+      );
+    }
+    return TextField(
+      controller: _text,
+      focusNode: _focus,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      textAlign: TextAlign.center,
+      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+      onChanged: _changed,
+      decoration: boxDecoration(
+        hint: 'لم يُعدّ',
+        verticalPadding: 9,
+        horizontalPadding: 4,
+      ),
+    );
+  }
+}
+
 /// سطر في بطاقة الدقيق: الاسم، فخانة الكمية مع إشارتها، فالوحدة.
 class _FlourRow extends StatelessWidget {
   const _FlourRow({
@@ -555,6 +664,8 @@ class _YeastCard extends StatelessWidget {
     final line = controller.yeast!;
     final editable = !controller.isLocked;
     final closing = controller.closingOf(line);
+    final shortfall = controller.yeastShortfallPacks ?? 0;
+    final surplus = controller.yeastSurplusPacks ?? 0;
     return DayPanel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -584,12 +695,13 @@ class _YeastCard extends StatelessWidget {
             ),
             _StatColumn(
               label: 'المستخدم',
+              // يُحسب من العجنات: عدد العجنات × الخميرة لكل عجنة (الإعدادات).
               child: _QtyField(
                 key: const ValueKey<String>('yeast-used'),
                 value: line.used,
-                editable: editable,
+                editable: false,
                 compact: true,
-                onChanged: (v) => controller.setUnits(StockItem.yeast, StockField.used, v),
+                onChanged: (_) {},
               ),
             ),
             _StatColumn(
@@ -604,6 +716,43 @@ class _YeastCard extends StatelessWidget {
           ]),
           if (controller.isOpeningAuto(StockItem.yeast))
             const _AutoNote(label: 'الموجود'),
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              yeastUsedNote(controller.batchCount, controller.yeastPerBatch),
+              key: const ValueKey<String>('yeast-used-note'),
+              style: const TextStyle(fontSize: 11, color: textSecondary),
+            ),
+          ),
+          if (editable || controller.yeastCounted != null) ...[
+            const Divider(height: 24),
+            _FlourRow(
+              label: 'المتبقي الفعلي',
+              note: 'عدّه بيدك ليقارنه التطبيق بالمحسوب',
+              sign: '',
+              unit: 'باكو',
+              child: _CountField(
+                key: const ValueKey<String>('yeast-counted'),
+                value: controller.yeastCounted,
+                editable: editable,
+                onChanged: controller.setYeastCounted,
+              ),
+            ),
+          ],
+          if (shortfall > 0) ...[
+            const SizedBox(height: 8),
+            DayWarningBanner(
+              key: const ValueKey<String>('yeast-shortfall'),
+              message: yeastShortfallMessage(shortfall),
+            ),
+          ] else if (surplus > 0) ...[
+            const SizedBox(height: 8),
+            Text(
+              yeastSurplusMessage(surplus),
+              key: const ValueKey<String>('yeast-surplus'),
+              style: const TextStyle(fontSize: 12, color: textSecondary),
+            ),
+          ],
         ],
       ),
     );

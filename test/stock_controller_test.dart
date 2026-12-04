@@ -226,15 +226,92 @@ void main() {
   });
 
   group('الخميرة والغاز', () {
-    test('خميرة: 12 + 0 − 3 = 9، وغاز: 6 − 1 = 5', () async {
+    test('خميرة: 12 − (4 عجنات × 0.75) = 9، وغاز: 6 − 1 = 5', () async {
+      await settings.set(SettingKeys.yeastPerBatch, 0.75);
       await openToday();
       await controller.setUnits(StockItem.yeast, StockField.opening, 12);
-      await controller.setUnits(StockItem.yeast, StockField.used, 3);
+      await setBatches(50, 4);
       await controller.setUnits(StockItem.gas, StockField.opening, 6);
       await controller.setUnits(StockItem.gas, StockField.used, 1);
 
+      expect(controller.yeastPerBatch, 0.75);
+      expect(controller.batchCount, 4);
+      expect(controller.yeast!.used, 3);
       expect(controller.closingOf(controller.yeast!), 9);
       expect(controller.closingOf(controller.gas!), 5);
+    });
+
+    test('الخميرة المستخدمة لا تُكتب يدوياً: تُحسب من العجنات فقط', () async {
+      await openToday();
+      await controller.setUnits(StockItem.yeast, StockField.used, 3);
+
+      expect(controller.error, isNotNull);
+      expect(controller.yeast!.used, 0);
+    });
+
+    test('الخميرة لكل عجنة بلا إعداد تتبع حجم العجنة: 50 كامل، و37.5 إلا ربع', () async {
+      await openToday();
+      await setBatches(50, 4);
+      expect(controller.yeastPerBatch, 1);
+      expect(controller.yeast!.used, 4);
+
+      await settings.set(SettingKeys.batchSizeKg, 37.5);
+      await controller.refresh();
+      expect(controller.yeastPerBatch, 0.75);
+      expect(controller.yeast!.used, 3);
+    });
+
+    test('تغيير إعداد الخميرة يحدّث مستخدم اليوم المفتوح عند التحديث', () async {
+      await settings.set(SettingKeys.yeastPerBatch, 1);
+      await openToday();
+      await setBatches(50, 6);
+      expect(controller.yeast!.used, 6);
+
+      await settings.set(SettingKeys.yeastPerBatch, 0.75);
+      await controller.refresh();
+
+      expect(controller.yeastPerBatch, 0.75);
+      expect(controller.yeast!.used, 4.5);
+    });
+
+    test('المتبقي الفعلي أقل من المحسوب: عجز بالباكو، والصفر عدٌّ صحيح', () async {
+      await settings.set(SettingKeys.yeastPerBatch, 0.75);
+      await openToday();
+      await controller.setUnits(StockItem.yeast, StockField.opening, 10);
+      await setBatches(50, 6);
+      // المحسوب: 10 − 4.5 = 5.5
+      expect(controller.closingOf(controller.yeast!), 5.5);
+      expect(controller.yeastCounted, isNull);
+      expect(controller.yeastShortfallPacks, isNull);
+
+      await controller.setYeastCounted(4);
+      expect(controller.yeastCounted, 4);
+      expect(controller.yeastShortfallPacks, 1.5);
+      expect(controller.yeastSurplusPacks, 0);
+
+      await controller.setYeastCounted(0);
+      expect(controller.yeastCounted, 0);
+      expect(controller.yeastShortfallPacks, 5.5);
+
+      await controller.setYeastCounted(5.5);
+      expect(controller.yeastShortfallPacks, 0);
+      expect(controller.yeastSurplusPacks, 0);
+
+      await controller.setYeastCounted(7);
+      expect(controller.yeastShortfallPacks, 0);
+      expect(controller.yeastSurplusPacks, 1.5);
+
+      await controller.setYeastCounted(null);
+      expect(controller.yeastCounted, isNull);
+      expect(controller.yeastShortfallPacks, isNull);
+    });
+
+    test('المتبقي الفعلي السالب مرفوض', () async {
+      await openToday();
+      await controller.setYeastCounted(-1);
+
+      expect(controller.error, isNotNull);
+      expect(controller.yeastCounted, isNull);
     });
 
     test('الدقيق لا يُكتب من setUnits', () async {
@@ -249,6 +326,7 @@ void main() {
   group('ترحيل المتبقي بين الأيام', () {
     Future<void> fillYesterday() async {
       await setPrices();
+      await settings.set(SettingKeys.yeastPerBatch, 0.75);
       await controller.load();
       await controller.goToPrevious();
       await controller.openDay();
@@ -256,7 +334,6 @@ void main() {
       await controller.setFlour(StockField.incoming, 10);
       await setBatches(50, 4);
       await controller.setUnits(StockItem.yeast, StockField.opening, 12);
-      await controller.setUnits(StockItem.yeast, StockField.used, 3);
     }
 
     test('متبقي أمس يصير الموجود أول اليوم تلقائياً', () async {
@@ -298,6 +375,27 @@ void main() {
       expect(controller.gas!.opening, 5);
     });
 
+    test('المتبقي الفعلي للخميرة هو الذي ينتقل لليوم التالي، وبلا عدٍّ ينتقل المحسوب', () async {
+      await fillYesterday();
+      // أمس: 12 − (4 × 0.75) = 9 محسوباً. لا عدّ بعد: ينتقل 9.
+      await controller.goToNext();
+      await controller.openDay();
+      expect(controller.yeast!.opening, 9);
+
+      // عدّ الوكيل أمس 8 باكو: ينتقل 8 بدل المحسوب 9.
+      await controller.goToPrevious();
+      await controller.setYeastCounted(8);
+      expect(controller.yeastShortfallPacks, 1);
+      await controller.goToNext();
+      expect(controller.yeast!.opening, 8);
+
+      // مسح العدّ يعيد المحسوب.
+      await controller.goToPrevious();
+      await controller.setYeastCounted(null);
+      await controller.goToNext();
+      expect(controller.yeast!.opening, 9);
+    });
+
     test('تعديل أمس بعد فتح اليوم ينعكس على موجود اليوم عند التحديث', () async {
       await fillYesterday();
       await controller.goToNext();
@@ -322,10 +420,13 @@ void main() {
 
       await controller.setFlour(StockField.incoming, 9);
       expect(controller.error, lockedDayMessage);
-      await controller.setUnits(StockItem.yeast, StockField.used, 4);
+      await controller.setUnits(StockItem.yeast, StockField.incoming, 4);
+      expect(controller.error, lockedDayMessage);
+      await controller.setYeastCounted(3);
       expect(controller.error, lockedDayMessage);
       expect(controller.flour!.incoming, 250);
-      expect(controller.yeast!.used, 0);
+      expect(controller.yeast!.incoming, 0);
+      expect(controller.yeastCounted, isNull);
     });
 
     test('حجم الشوال وحدة عرض: يتغير حتى في اليوم المقفل', () async {

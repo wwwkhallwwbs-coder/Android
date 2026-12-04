@@ -194,6 +194,62 @@ def test_workers_pay_rates_per_day_and_equation():
     blocked(db, "UPDATE days SET baker_rate=1 WHERE id='d1'")
 
 
+def test_yeast_used_counted_and_carry():
+    # 0.11.0: الخميرة المستخدمة = عدد العجنات × الخميرة لكل عجنة (1 أو 0.75 باكو)،
+    # والوكيل يعدّ المتبقي الفعلي (counted): إن وُجد فهو موجود أول اليوم التالي، وإلا فالمحسوب.
+    # العجز = المحسوب − الفعلي (lib/core/accounting.dart: yeastShortfall).
+    db = fresh()
+    add_day(db)
+    used = 6 * 0.75
+    assert used == 4.5
+    db.execute(
+        "INSERT INTO stock_daily(id,day_id,item,opening,incoming,outgoing,used) VALUES('y1','d1','yeast',10,0,0,?)",
+        (used,),
+    )
+    assert db.execute("SELECT counted FROM stock_daily WHERE id='y1'").fetchone() == (None,)
+    computed = db.execute("SELECT closing FROM v_stock_closing WHERE item='yeast'").fetchone()[0]
+    assert computed == 5.5
+    carried = "SELECT COALESCE(counted, opening + incoming - outgoing - used) FROM stock_daily WHERE id='y1'"
+    assert db.execute(carried).fetchone()[0] == 5.5  # لا عدّ: المحسوب ينتقل
+    blocked(db, "UPDATE stock_daily SET counted=-1 WHERE id='y1'")
+    db.execute("UPDATE stock_daily SET counted=4 WHERE id='y1'")
+    assert computed - 4 == 1.5  # «العجانين عشقو ب 1.5 باكو»
+    assert db.execute(carried).fetchone()[0] == 4  # الفعلي ينتقل
+    db.execute("UPDATE stock_daily SET counted=0 WHERE id='y1'")
+    assert db.execute(carried).fetchone()[0] == 0  # صفر فعلي ليس «لم يُعدّ»
+    db.execute("UPDATE stock_daily SET counted=NULL WHERE id='y1'")
+    assert db.execute(carried).fetchone()[0] == 5.5
+    db.execute("UPDATE days SET status='locked', locked_at='t' WHERE id='d1'")
+    blocked(db, "UPDATE stock_daily SET counted=3 WHERE id='y1'")
+
+
+def test_upgrade_v1_to_v2_adds_counted():
+    # ترحيل lib/data/app_database.dart (upgradeSchema): قاعدة الإصدار 1 تكسب العمود دون فقد صفوفها.
+    sql = SCHEMA.read_text(encoding="utf-8")
+    column = "  counted REAL CHECK (counted IS NULL OR counted >= 0),\n"
+    assert column in sql
+    dart = (SCHEMA.parent.parent.parent / "lib" / "data" / "app_database.dart").read_text(encoding="utf-8")
+    assert "ALTER TABLE stock_daily ADD COLUMN counted REAL " in dart
+    assert "CHECK (counted IS NULL OR counted >= 0)" in dart
+    old = sqlite3.connect(":memory:")
+    old.execute("PRAGMA foreign_keys = ON")
+    for statement in split_script(sql.replace(column, "")):
+        old.execute(statement)
+    old.execute("INSERT INTO bakeries(id,name) VALUES('b1','مخبز أ')")
+    old.execute("INSERT INTO agents(id,name) VALUES('a1','وكيل 1')")
+    old.execute("INSERT INTO agent_bakery(id,agent_id,bakery_id,started_at) VALUES('ab1','a1','b1','2026-01-01')")
+    add_day(old)
+    old.execute("INSERT INTO stock_daily(id,day_id,item,opening,used) VALUES('y1','d1','yeast',10,4.5)")
+    assert "counted" not in [r[1] for r in old.execute("PRAGMA table_info(stock_daily)")]
+    old.execute("ALTER TABLE stock_daily ADD COLUMN counted REAL CHECK (counted IS NULL OR counted >= 0)")
+    new_columns = [r[1] for r in old.execute("PRAGMA table_info(stock_daily)")]
+    assert set(new_columns) == {r[1] for r in fresh().execute("PRAGMA table_info(stock_daily)")}
+    assert old.execute("SELECT opening, used, counted FROM stock_daily WHERE id='y1'").fetchone() == (10, 4.5, None)
+    assert old.execute("SELECT closing FROM v_stock_closing").fetchone() == (5.5,)
+    blocked(old, "UPDATE stock_daily SET counted=-2 WHERE id='y1'")
+    old.execute("UPDATE stock_daily SET counted=3 WHERE id='y1'")
+
+
 def test_locked_day_is_frozen():
     db = fresh()
     add_day(db)

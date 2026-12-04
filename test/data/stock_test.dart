@@ -16,6 +16,7 @@ void main() {
   late Database db;
   late DayRepository days;
   late StockRepository stock;
+  late SettingsRepository settings;
   late String schemaSql;
 
   setUpAll(() {
@@ -34,7 +35,7 @@ void main() {
       agentName: 'وكيل التجربة',
       startedAt: '2026-01-01',
     );
-    final settings = SettingsRepository(
+    settings = SettingsRepository(
       db,
       bakeryId: device.bakeryId!,
       deviceId: device.id,
@@ -342,6 +343,150 @@ void main() {
       await lock(day.id);
       await expectLater(stock.ensureDay(day), throwsA(isA<DatabaseException>()));
       expect(await stock.lines(day.id), isEmpty);
+    });
+  });
+
+  group('الخميرة: المستخدم من العجنات والمتبقي الفعلي', () {
+    test('المستخدم = عدد العجنات × الخميرة لكل عجنة، ويتبع كل تغيير في العجنات', () async {
+      await settings.set(SettingKeys.yeastPerBatch, 0.75);
+      final day = await openDay('2026-11-20');
+      await stock.ensureDay(day);
+      expect(lineOf(await stock.lines(day.id), StockItem.yeast).used, 0);
+
+      await stock.setBatchCount(day.id, 50, 6);
+      expect(lineOf(await stock.lines(day.id), StockItem.yeast).used, 4.5);
+
+      await stock.setBatchCount(day.id, 25, 1);
+      expect(lineOf(await stock.lines(day.id), StockItem.yeast).used, 5.25);
+
+      await stock.moveBatches(day.id, 50, 37.5);
+      expect(lineOf(await stock.lines(day.id), StockItem.yeast).used, 5.25);
+
+      await stock.setBatchCount(day.id, 25, 0);
+      expect(lineOf(await stock.lines(day.id), StockItem.yeast).used, 4.5);
+    });
+
+    test('باكو كامل: كل عجنة 1، وبلا إعداد تتبع حجم العجنة المحفوظ', () async {
+      final day = await openDay('2026-11-20');
+      await stock.ensureDay(day);
+      await stock.setBatchCount(day.id, 50, 4);
+      // لا إعداد للخميرة ولا لحجم العجنة: كامل.
+      expect(lineOf(await stock.lines(day.id), StockItem.yeast).used, 4);
+
+      await settings.set(SettingKeys.batchSizeKg, 37.5);
+      await stock.setBatchCount(day.id, 50, 4);
+      expect(lineOf(await stock.lines(day.id), StockItem.yeast).used, 3);
+
+      await settings.set(SettingKeys.yeastPerBatch, 1);
+      await stock.setBatchCount(day.id, 50, 4);
+      expect(lineOf(await stock.lines(day.id), StockItem.yeast).used, 4);
+    });
+
+    test('عجنات سابقة لصفوف المخزون تُحسب خميرتها عند إنشاء الصفوف', () async {
+      await settings.set(SettingKeys.yeastPerBatch, 0.75);
+      final day = await openDay('2026-11-20');
+      await stock.setBatchCount(day.id, 50, 4);
+
+      await stock.ensureDay(day);
+      expect(lineOf(await stock.lines(day.id), StockItem.yeast).used, 3);
+    });
+
+    test('تغيير الإعداد يحدّث مستخدم اليوم المفتوح عند فتح الشاشة', () async {
+      await settings.set(SettingKeys.yeastPerBatch, 1);
+      final day = await openDay('2026-11-20');
+      await stock.ensureDay(day);
+      await stock.setBatchCount(day.id, 50, 8);
+      expect(lineOf(await stock.lines(day.id), StockItem.yeast).used, 8);
+
+      await settings.set(SettingKeys.yeastPerBatch, 0.75);
+      await stock.ensureDay(day);
+
+      expect(lineOf(await stock.lines(day.id), StockItem.yeast).used, 6);
+      // الدقيق والغاز لا يتأثران.
+      expect(lineOf(await stock.lines(day.id), StockItem.flour).used, 400);
+    });
+
+    test('المتبقي الفعلي: يُكتب ويُمسح، والصفر ليس «لم يُعدّ»، والسالب مرفوض', () async {
+      final day = await openDay('2026-11-20');
+      await stock.ensureDay(day);
+      expect(lineOf(await stock.lines(day.id), StockItem.yeast).counted, isNull);
+
+      await stock.setCounted(day.id, StockItem.yeast, 4.25);
+      expect(lineOf(await stock.lines(day.id), StockItem.yeast).counted, 4.25);
+
+      await stock.setCounted(day.id, StockItem.yeast, 0);
+      expect(lineOf(await stock.lines(day.id), StockItem.yeast).counted, 0);
+
+      await stock.setCounted(day.id, StockItem.yeast, null);
+      expect(lineOf(await stock.lines(day.id), StockItem.yeast).counted, isNull);
+
+      await expectLater(
+        stock.setCounted(day.id, StockItem.yeast, -1),
+        throwsArgumentError,
+      );
+      expect((await db.query('stock_daily')).length, 3);
+    });
+
+    test('كتابة المتبقي الفعلي قبل إنشاء الصفوف تنشئ الصف', () async {
+      final day = await openDay('2026-11-20');
+      await stock.setCounted(day.id, StockItem.yeast, 2);
+
+      final lines = await stock.lines(day.id);
+      expect(lines.single.item, StockItem.yeast);
+      expect(lines.single.counted, 2);
+      // مسح عدّ لا صف له لا ينشئ شيئاً.
+      await stock.setCounted(day.id, StockItem.gas, null);
+      expect((await stock.lines(day.id)).length, 1);
+    });
+
+    test('الفعلي هو الذي ينتقل لليوم التالي، وبلا عدٍّ ينتقل المحسوب', () async {
+      await settings.set(SettingKeys.yeastPerBatch, 0.75);
+      final d1 = await openDay('2026-11-19');
+      await stock.ensureDay(d1);
+      await stock.setField(d1.id, StockItem.yeast, StockField.opening, 12);
+      await stock.setBatchCount(d1.id, 50, 4);
+      // المحسوب: 12 − 3 = 9
+      final d2 = await openDay('2026-11-20');
+      await stock.ensureDay(d2);
+      expect(lineOf(await stock.lines(d2.id), StockItem.yeast).opening, 9);
+
+      await stock.setCounted(d1.id, StockItem.yeast, 8);
+      await stock.ensureDay(d2);
+      expect(lineOf(await stock.lines(d2.id), StockItem.yeast).opening, 8);
+
+      // صفر فعلي: لم يبق شيء، فينتقل صفر (لا يُهمل).
+      await stock.setCounted(d1.id, StockItem.yeast, 0);
+      await stock.ensureDay(d2);
+      expect(lineOf(await stock.lines(d2.id), StockItem.yeast).opening, 0);
+
+      await stock.setCounted(d1.id, StockItem.yeast, null);
+      await stock.ensureDay(d2);
+      expect(lineOf(await stock.lines(d2.id), StockItem.yeast).opening, 9);
+    });
+
+    test('عدٌّ بلا أي حركة أخرى يُعدّ حركة: ينتقل لليوم التالي', () async {
+      final d1 = await openDay('2026-11-19');
+      await stock.ensureDay(d1);
+      await stock.setCounted(d1.id, StockItem.yeast, 5);
+      final d2 = await openDay('2026-11-20');
+
+      final carried = await stock.ensureDay(d2);
+
+      expect(carried, {StockItem.yeast});
+      expect(lineOf(await stock.lines(d2.id), StockItem.yeast).opening, 5);
+    });
+
+    test('اليوم المقفل يرفض كتابة المتبقي الفعلي', () async {
+      final day = await openDay('2026-11-20');
+      await stock.ensureDay(day);
+      await stock.setCounted(day.id, StockItem.yeast, 3);
+      await lock(day.id);
+
+      await expectLater(
+        stock.setCounted(day.id, StockItem.yeast, 1),
+        throwsA(isA<DatabaseException>()),
+      );
+      expect(lineOf(await stock.lines(day.id), StockItem.yeast).counted, 3);
     });
   });
 }

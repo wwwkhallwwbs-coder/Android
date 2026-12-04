@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../core/activation.dart';
 import '../core/pin_service.dart';
+import '../core/privacy.dart';
 import '../core/secret_store.dart';
 import '../data/account_repository.dart';
 import '../data/day_repository.dart';
@@ -18,8 +19,8 @@ import '../data/util.dart';
 import 'diagnostics.dart';
 
 /// مراحل التطبيق عند الفتح:
-/// تفعيل ← بيانات المخبز والوكيل ← إنشاء PIN ← (قفل / مفتوح).
-enum AppStage { needsActivation, needsSetup, needsPin, locked, unlocked }
+/// موافقة على الخصوصية ← تفعيل ← بيانات المخبز والوكيل ← إنشاء PIN ← (قفل / مفتوح).
+enum AppStage { needsConsent, needsActivation, needsSetup, needsPin, locked, unlocked }
 
 /// مفتاح كود الجهاز في [SecretStore].
 const String deviceCodeKey = 'device_code';
@@ -73,6 +74,7 @@ class AppController extends ChangeNotifier {
   String? bakeryName;
   bool _hasPin = false;
   bool _unlocked = false;
+  DateTime? _consentAt;
   _PendingActivation? _pending;
 
   Future<void> _load() async {
@@ -89,6 +91,12 @@ class AppController extends ChangeNotifier {
       );
     }
     deviceCode = code;
+    _consentAt = parsePrivacyConsent(
+      await runStage(
+        'قراءة موافقة الخصوصية',
+        () => secrets.read(privacyConsentKey),
+      ),
+    );
     device = await runStage('قراءة بيانات الجهاز', devices.current);
     _hasPin = await runStage('قراءة حالة رمز PIN', pin.isSet);
     await runStage('قراءة اسم المخبز', _loadBakeryName);
@@ -110,7 +118,21 @@ class AppController extends ChangeNotifier {
     bakeryName = rows.isEmpty ? null : rows.first['name'] as String?;
   }
 
+  /// وقت موافقة المستخدم على نص الخصوصية الحالي، أو null إن لم يوافق.
+  DateTime? get privacyConsentAt => _consentAt;
+
+  /// يحفظ موافقة المستخدم على نص الخصوصية وإخلاء المسؤولية ويكمل التطبيق.
+  Future<void> acceptPrivacy({DateTime? now}) async {
+    final time = now ?? DateTime.now();
+    await secrets.write(privacyConsentKey, privacyConsentRecord(time));
+    _consentAt = time;
+    notifyListeners();
+  }
+
   AppStage get stage {
+    if (_consentAt == null) {
+      return AppStage.needsConsent;
+    }
     if (device == null) {
       return _pending == null ? AppStage.needsActivation : AppStage.needsSetup;
     }
@@ -141,15 +163,6 @@ class AppController extends ChangeNotifier {
     } on ActivationException {
       return invalidActivationMessage;
     }
-  }
-
-  /// للتجربة فقط: يتخطى التفعيل. مرفوض في النسخ النهائية.
-  void skipActivationForTesting() {
-    if (!kDebugMode) {
-      throw StateError('تخطي التفعيل متاح في نسخ التجربة فقط');
-    }
-    _pending = const _PendingActivation('debug-skip');
-    notifyListeners();
   }
 
   /// يكمل التفعيل: ينشئ المخبز والوكيل والجهاز في القاعدة.

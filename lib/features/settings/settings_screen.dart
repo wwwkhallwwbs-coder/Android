@@ -1,19 +1,20 @@
 import 'package:flutter/material.dart';
 
-import '../../app/app_controller.dart';
 import '../../core/accounting.dart';
 import '../../core/labels_ar.dart';
 import '../../core/numbers.dart';
 import '../../data/settings_repository.dart';
 
-/// الإعدادات: الأسعار والمستهدف وحجم العجنة والجوال وأجور العمال.
+/// الإعدادات: الأسعار والمستهدف وحجم العجنة (عجين إلا ربع 37.5 كجم، أو عجين كامل
+/// 50 كجم) والخميرة لكل عجنة (باكو كامل أو إلا ربع) والجوال وأجور العمال.
 /// تسري على الأيام الجديدة فقط، فكل يوم يحتفظ بالأسعار والأجور التي فُتح بها.
+/// الخميرة لكل عجنة تسري أيضاً على اليوم المفتوح (مستخدم الخميرة محسوب من العجنات).
 ///
 /// «حفظ» ينجح فيُغلق الإعدادات ويرجع `true` ليفتح التطبيق شاشة الإنتاج مباشرة.
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key, required this.controller});
+  const SettingsScreen({super.key, required this.settings});
 
-  final AppController controller;
+  final SettingsRepository settings;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -28,6 +29,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final TextEditingController _tawalji = TextEditingController();
   double _batchKg = 50;
   double _sackKg = 50;
+  double _yeastPerBatch = yeastFullPack;
+
+  /// اختار الوكيل الخميرة بنفسه (مخالفةً لحجم العجنة): فلا تتبع تغيير حجم العجنة.
+  bool _yeastTouched = false;
   bool _loading = true;
   bool _saving = false;
   String? _error;
@@ -50,7 +55,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _load() async {
-    final settings = widget.controller.settings;
+    final settings = widget.settings;
     final window = await settings.getInt(SettingKeys.windowPrice);
     final distribution = await settings.getInt(SettingKeys.distributionPrice);
     final target = await settings.getInt(SettingKeys.targetPerSack);
@@ -59,6 +64,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final kneader = await settings.getInt(SettingKeys.kneaderRate);
     final baker = await settings.getInt(SettingKeys.bakerRate);
     final tawalji = await settings.getInt(SettingKeys.tawaljiRate);
+    final yeast = await settings.getDouble(SettingKeys.yeastPerBatch);
     if (!mounted) {
       return;
     }
@@ -68,6 +74,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _target.text = target?.toString() ?? '';
       _batchKg = batch ?? 50;
       _sackKg = sack ?? 50;
+      _yeastPerBatch = yeastPerBatchOf(stored: yeast, batchKg: _batchKg);
+      _yeastTouched = yeast != null &&
+          yeast != yeastPerBatchOf(stored: null, batchKg: _batchKg);
       _kneader.text = kneader?.toString() ?? '';
       _baker.text = baker?.toString() ?? '';
       _tawalji.text = tawalji?.toString() ?? '';
@@ -104,12 +113,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final settings = widget.controller.settings;
+      final settings = widget.settings;
       await settings.set(SettingKeys.windowPrice, window);
       await settings.set(SettingKeys.distributionPrice, distribution);
       await settings.set(SettingKeys.targetPerSack, target);
       await settings.set(SettingKeys.batchSizeKg, _batchKg);
       await settings.set(SettingKeys.sackSizeKg, _sackKg);
+      await settings.set(SettingKeys.yeastPerBatch, _yeastPerBatch);
       await settings.set(SettingKeys.kneaderRate, kneader);
       await settings.set(SettingKeys.bakerRate, baker);
       await settings.set(SettingKeys.tawaljiRate, tawalji);
@@ -178,13 +188,51 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   Text('حجم العجنة', style: theme.textTheme.titleSmall),
                   const SizedBox(height: 8),
                   SegmentedButton<double>(
+                    key: const ValueKey<String>('settings-batch-size'),
                     segments: const [
-                      ButtonSegment<double>(value: 37.5, label: Text('37.5 كجم')),
-                      ButtonSegment<double>(value: 50, label: Text('50 كجم')),
+                      ButtonSegment<double>(
+                        value: 37.5,
+                        label: Text('عجين إلا ربع\n37.5 كجم', textAlign: TextAlign.center),
+                      ),
+                      ButtonSegment<double>(
+                        value: 50,
+                        label: Text('عجين كامل\n50 كجم', textAlign: TextAlign.center),
+                      ),
                     ],
                     selected: {_batchKg},
-                    onSelectionChanged: (selection) =>
-                        setState(() => _batchKg = selection.first),
+                    onSelectionChanged: (selection) => setState(() {
+                      _batchKg = selection.first;
+                      if (!_yeastTouched) {
+                        _yeastPerBatch = yeastPerBatchOf(stored: null, batchKg: _batchKg);
+                      }
+                    }),
+                  ),
+                  const SizedBox(height: 24),
+                  Text('الخميرة في العجنة الواحدة', style: theme.textTheme.titleSmall),
+                  const SizedBox(height: 4),
+                  Text(
+                    'كل عجنة تستهلك هذا المقدار، ويُخصم تلقائياً من مخزون الخميرة: '
+                    'المستخدم = عدد العجنات × المقدار. والمتبقي ينتقل لليوم التالي.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 8),
+                  SegmentedButton<double>(
+                    key: const ValueKey<String>('settings-yeast-per-batch'),
+                    segments: const [
+                      ButtonSegment<double>(
+                        value: yeastFullPack,
+                        label: Text('باكو كامل\n1', textAlign: TextAlign.center),
+                      ),
+                      ButtonSegment<double>(
+                        value: yeastThreeQuartersPack,
+                        label: Text('باكو إلا ربع\n0.75', textAlign: TextAlign.center),
+                      ),
+                    ],
+                    selected: {_yeastPerBatch},
+                    onSelectionChanged: (selection) => setState(() {
+                      _yeastPerBatch = selection.first;
+                      _yeastTouched = true;
+                    }),
                   ),
                   const SizedBox(height: 24),
                   Text('حجم جوال الدقيق', style: theme.textTheme.titleSmall),

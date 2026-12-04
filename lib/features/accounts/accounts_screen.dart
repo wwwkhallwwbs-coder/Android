@@ -458,10 +458,10 @@ class _RemittanceCardState extends State<_RemittanceCard> {
     );
   }
 
-  /// يلتقط صورة الإشعار أو يختارها، وأي فشل (كاميرا غير متاحة مثلاً) يظهر برسالة.
-  Future<void> _pickReceipt(ReceiptSource source) async {
+  /// يختار صورة الإشعار من المعرض، وأي فشل يظهر برسالة.
+  Future<void> _pickReceipt() async {
     try {
-      final path = await widget.receipts.pick(source);
+      final path = await widget.receipts.pick();
       if (path != null && mounted) {
         setState(() {
           _receipt = path;
@@ -664,26 +664,14 @@ class _RemittanceCardState extends State<_RemittanceCard> {
             ),
             const SizedBox(height: 8),
           ],
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  key: const ValueKey<String>('receipt-camera'),
-                  onPressed: () => _pickReceipt(ReceiptSource.camera),
-                  icon: const Icon(Icons.photo_camera_outlined),
-                  label: Text(_receipt == null ? 'التقاط صورة' : 'صورة جديدة'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  key: const ValueKey<String>('receipt-gallery'),
-                  onPressed: () => _pickReceipt(ReceiptSource.gallery),
-                  icon: const Icon(Icons.photo_library_outlined),
-                  label: const Text('من المعرض'),
-                ),
-              ),
-            ],
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              key: const ValueKey<String>('receipt-gallery'),
+              onPressed: _pickReceipt,
+              icon: const Icon(Icons.photo_library_outlined),
+              label: Text(_receipt == null ? 'اختيار صورة من المعرض' : 'اختيار صورة أخرى من المعرض'),
+            ),
           ),
           const SizedBox(height: 6),
           const Text(

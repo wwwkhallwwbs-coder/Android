@@ -159,6 +159,17 @@ String formatQuantity(double value) {
   return negative ? '-$text' : text;
 }
 
+/// تنبيه الخميرة: المتبقي الفعلي أقل من المحسوب، والفرق [packs] باكو.
+String yeastShortfallMessage(double packs) => 'العجانين عشقو ب ${formatQuantity(packs)} باكو';
+
+/// المتبقي الفعلي أكثر من المحسوب (غالباً وارد لم يُسجَّل).
+String yeastSurplusMessage(double packs) =>
+    'المتبقي الفعلي أكثر من المحسوب بـ ${formatQuantity(packs)} باكو. راجع الوارد.';
+
+/// سطر شرح «المستخدم» من الخميرة: عدد العجنات × الخميرة لكل عجنة.
+String yeastUsedNote(int batches, double perBatch) =>
+    'المستخدم تلقائي: $batches عجنة × ${formatQuantity(perBatch)} باكو';
+
 /// «7 بنود»: من 3 إلى 10 بنود، وغير ذلك «بند» (1 بند، 2 بند، 11 بند).
 String itemsCountLabel(int count) {
   final isFew = count >= 3 && count <= 10;

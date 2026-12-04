@@ -1,4 +1,5 @@
-import 'package:flutter/foundation.dart';
+import 'dart:ui' show FontFeature;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -132,15 +133,6 @@ class _ActivationScreenState extends State<ActivationScreen> {
                 child: Text(_busy ? 'جارٍ التحقق...' : 'تفعيل'),
               ),
             ),
-            if (kDebugMode) ...[
-              const SizedBox(height: 24),
-              const Divider(),
-              const SizedBox(height: 8),
-              OutlinedButton(
-                onPressed: widget.controller.skipActivationForTesting,
-                child: const Text('تخطي التفعيل (للتجربة فقط)'),
-              ),
-            ],
           ],
         ),
       ),

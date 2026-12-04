@@ -52,9 +52,25 @@ class _DistributionScreenState extends State<DistributionScreen> {
   Future<void> _rename(DistributionRow row) {
     return showDialog<void>(
       context: context,
-      builder: (_) => _RenameDialog(
+      builder: (_) => _NameDialog(
+        title: 'اسم الموزع',
         initial: row.name,
         onSave: (name) => widget.controller.renameDistributor(row.distributorId, name),
+      ),
+    );
+  }
+
+  /// «إضافة موزع»: تظهر خانة الاسم مباشرة، ولا يُضاف الموزع إلا بعد كتابة اسمه.
+  Future<void> _add() {
+    // نغلق لوحة المفاتيح قبل ظهور النافذة (ثم يفتح التركيز التلقائي لوحتها).
+    FocusScope.of(context).unfocus();
+    return showDialog<void>(
+      context: context,
+      builder: (_) => _NameDialog(
+        title: 'موزع جديد',
+        hint: 'اكتب اسم الموزع',
+        initial: '',
+        onSave: (name) => widget.controller.addDistributor(name),
       ),
     );
   }
@@ -136,11 +152,7 @@ class _DistributionScreenState extends State<DistributionScreen> {
               width: double.infinity,
               height: 48,
               child: OutlinedButton.icon(
-                onPressed: () {
-                  // نغلق لوحة المفاتيح قبل ظهور الصف الجديد.
-                  FocusScope.of(context).unfocus();
-                  controller.addDistributor();
-                },
+                onPressed: _add,
                 icon: const Icon(Icons.add),
                 label: const Text('إضافة موزع'),
                 style: OutlinedButton.styleFrom(
@@ -690,7 +702,7 @@ class _Footnote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final parts = <String>[
-      if (!locked) 'اضغط على اسم الموزع لتكتب اسمه.',
+      if (!locked) 'اضغط على اسم الموزع لتعديل اسمه.',
       if (remaining > 0)
         'المتبقي على الموزعين (${formatThousands(remaining)}) ينتقل إلى حساب الغد تلقائياً.',
     ];
@@ -825,21 +837,28 @@ class _NumberCellState extends State<_NumberCell> {
   }
 }
 
-/// نافذة تعديل اسم موزع. تملك خانة النص وتتخلص منها، وتبقى مفتوحة مع رسالة
-/// إن رُفض الاسم (فارغ أو مكرر).
-class _RenameDialog extends StatefulWidget {
-  const _RenameDialog({required this.initial, required this.onSave});
+/// نافذة اسم موزع: لإضافة موزع جديد (خانة فارغة) أو لتعديل اسم موجود. تملك خانة
+/// النص وتتخلص منها، وتبقى مفتوحة مع رسالة إن رُفض الاسم (فارغ أو مكرر).
+class _NameDialog extends StatefulWidget {
+  const _NameDialog({
+    required this.title,
+    required this.initial,
+    required this.onSave,
+    this.hint,
+  });
 
+  final String title;
+  final String? hint;
   final String initial;
 
   /// يرجع رسالة المشكلة، أو null عند النجاح.
   final Future<String?> Function(String name) onSave;
 
   @override
-  State<_RenameDialog> createState() => _RenameDialogState();
+  State<_NameDialog> createState() => _NameDialogState();
 }
 
-class _RenameDialogState extends State<_RenameDialog> {
+class _NameDialogState extends State<_NameDialog> {
   late final TextEditingController _text = TextEditingController(text: widget.initial);
   String? _problem;
   bool _busy = false;
@@ -847,7 +866,7 @@ class _RenameDialogState extends State<_RenameDialog> {
   @override
   void initState() {
     super.initState();
-    // الاسم المبدئي («الموزع الأول») يُستبدل عادة، فنحدده كله.
+    // الاسم الحالي يُستبدل عادة، فنحدده كله (الخانة الفارغة لا تغيّره).
     _text.selection = TextSelection(baseOffset: 0, extentOffset: widget.initial.length);
   }
 
@@ -882,7 +901,7 @@ class _RenameDialogState extends State<_RenameDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('اسم الموزع'),
+      title: Text(widget.title),
       content: TextField(
         key: const ValueKey<String>('distributor-name'),
         controller: _text,
@@ -890,7 +909,11 @@ class _RenameDialogState extends State<_RenameDialog> {
         maxLength: maxDistributorNameLength,
         textInputAction: TextInputAction.done,
         onSubmitted: (_) => _save(),
-        decoration: InputDecoration(errorText: _problem, counterText: ''),
+        decoration: InputDecoration(
+          hintText: widget.hint,
+          errorText: _problem,
+          counterText: '',
+        ),
       ),
       actions: [
         TextButton(

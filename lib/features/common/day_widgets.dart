@@ -89,19 +89,23 @@ ThemeData sectionTheme(ThemeData base, AccentColors accent) {
   );
 }
 
-/// إجراءات القائمة العامة (الإعدادات وقفل التطبيق) يوفرها الشريط السفلي
-/// للأقسام التي تحته. بدونه (في الاختبارات) لا تظهر القائمة.
+/// إجراءات القائمة العامة (الإعدادات والتواصل مع المطور والخصوصية وقفل التطبيق)
+/// يوفرها الشريط السفلي للأقسام التي تحته. بدونه (في الاختبارات) لا تظهر القائمة.
 class ShellActions extends InheritedWidget {
   const ShellActions({
     super.key,
     required this.bakeryName,
     required this.onSettings,
+    required this.onContact,
+    required this.onPrivacy,
     required this.onLock,
     required super.child,
   });
 
   final String bakeryName;
   final VoidCallback onSettings;
+  final VoidCallback onContact;
+  final VoidCallback onPrivacy;
   final VoidCallback onLock;
 
   static ShellActions? maybeOf(BuildContext context) {
@@ -112,7 +116,7 @@ class ShellActions extends InheritedWidget {
   bool updateShouldNotify(ShellActions oldWidget) => bakeryName != oldWidget.bakeryName;
 }
 
-/// زر القائمة في الترويسة: اسم المخبز، الإعدادات، قفل التطبيق.
+/// زر القائمة في الترويسة: اسم المخبز، الإعدادات، التواصل مع المطور، الخصوصية، قفل التطبيق.
 class ShellMenuButton extends StatelessWidget {
   const ShellMenuButton({super.key});
 
@@ -128,6 +132,10 @@ class ShellMenuButton extends StatelessWidget {
       onSelected: (value) {
         if (value == 'settings') {
           actions.onSettings();
+        } else if (value == 'contact') {
+          actions.onContact();
+        } else if (value == 'privacy') {
+          actions.onPrivacy();
         } else if (value == 'lock') {
           actions.onLock();
         }
@@ -148,6 +156,26 @@ class ShellMenuButton extends StatelessWidget {
               Icon(Icons.settings_outlined),
               SizedBox(width: 12),
               Text('الإعدادات'),
+            ],
+          ),
+        ),
+        const PopupMenuItem<String>(
+          value: 'contact',
+          child: Row(
+            children: [
+              Icon(Icons.support_agent_outlined),
+              SizedBox(width: 12),
+              Text('التواصل مع المطور'),
+            ],
+          ),
+        ),
+        const PopupMenuItem<String>(
+          value: 'privacy',
+          child: Row(
+            children: [
+              Icon(Icons.privacy_tip_outlined),
+              SizedBox(width: 12),
+              Text('الخصوصية وإخلاء المسؤولية'),
             ],
           ),
         ),

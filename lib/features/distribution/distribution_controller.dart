@@ -176,11 +176,20 @@ class DistributionController extends ChangeNotifier implements DayScreenControll
     });
   }
 
-  /// يضيف موزعاً باسم مبدئي («الموزع الأول» …) ليغيّره الوكيل بالضغط عليه.
-  Future<void> addDistributor() {
-    return _write((current) async {
-      await _distribution.addDistributor();
+  /// يضيف موزعاً باسم [name]، وبلا اسم يأخذ اسماً مبدئياً («الموزع الأول» …).
+  /// يرجع رسالة المشكلة (اسم فارغ أو مكرر أو طويل)، أو null عند النجاح.
+  Future<String?> addDistributor([String? name]) async {
+    String? problem;
+    await _write((current) async {
+      try {
+        await _distribution.addDistributor(name);
+      } on StateError catch (e) {
+        problem = e.message;
+      } on ArgumentError catch (e) {
+        problem = '${e.message}';
+      }
     });
+    return problem;
   }
 
   /// يغيّر اسم موزع. يرجع رسالة المشكلة (اسم فارغ أو مكرر)، أو null عند النجاح.

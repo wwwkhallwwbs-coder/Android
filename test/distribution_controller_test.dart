@@ -150,6 +150,18 @@ void main() {
       expect(controller.rows.first.name, 'مطعم النيل');
     });
 
+    test('الإضافة باسم: تحفظ الاسم، والفارغ والمكرر يرجعان رسالة بلا إضافة', () async {
+      await openToday();
+      expect(await controller.addDistributor('  مطعم النيل '), isNull);
+      expect(controller.rows.single.name, 'مطعم النيل');
+
+      final empty = await controller.addDistributor('   ');
+      expect(empty, isNotNull);
+      final duplicate = await controller.addDistributor('مطعم النيل');
+      expect(duplicate, isNotNull);
+      expect(controller.rows.length, 1);
+    });
+
     test('الاسم المكرر والفارغ يرجعان رسالة ولا يغيّران شيئاً', () async {
       await openToday();
       await controller.addDistributor();
