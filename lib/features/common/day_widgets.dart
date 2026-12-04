@@ -149,49 +149,27 @@ class ShellMenuButton extends StatelessWidget {
           ),
         ),
         const PopupMenuDivider(),
-        const PopupMenuItem<String>(
-          value: 'settings',
-          child: Row(
-            children: [
-              Icon(Icons.settings_outlined),
-              SizedBox(width: 12),
-              Text('الإعدادات'),
-            ],
-          ),
-        ),
-        const PopupMenuItem<String>(
-          value: 'contact',
-          child: Row(
-            children: [
-              Icon(Icons.support_agent_outlined),
-              SizedBox(width: 12),
-              Text('التواصل مع المطور'),
-            ],
-          ),
-        ),
-        const PopupMenuItem<String>(
-          value: 'privacy',
-          child: Row(
-            children: [
-              Icon(Icons.privacy_tip_outlined),
-              SizedBox(width: 12),
-              Text('الخصوصية وإخلاء المسؤولية'),
-            ],
-          ),
-        ),
-        const PopupMenuItem<String>(
-          value: 'lock',
-          child: Row(
-            children: [
-              Icon(Icons.lock_outline),
-              SizedBox(width: 12),
-              Text('قفل التطبيق'),
-            ],
-          ),
-        ),
+        _menuRow('settings', Icons.settings_outlined, 'الإعدادات'),
+        _menuRow('contact', Icons.support_agent_outlined, 'التواصل مع المطور'),
+        _menuRow('privacy', Icons.privacy_tip_outlined, 'الخصوصية وإخلاء المسؤولية'),
+        _menuRow('lock', Icons.lock_outline, 'قفل التطبيق'),
       ],
     );
   }
+}
+
+/// سطر في قائمة ⋮: أيقونة ونص يلتف إلى سطرين بدل أن يفيض في الشاشات الضيقة.
+PopupMenuItem<String> _menuRow(String value, IconData icon, String label) {
+  return PopupMenuItem<String>(
+    value: value,
+    child: Row(
+      children: [
+        Icon(icon),
+        const SizedBox(width: 12),
+        Flexible(child: Text(label)),
+      ],
+    ),
+  );
 }
 
 /// زر «التالي» بين الأقسام: يمرّره الشريط السفلي لكل قسم عدا الأخير.

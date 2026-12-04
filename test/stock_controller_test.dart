@@ -132,6 +132,8 @@ void main() {
       await controller.setFlour(StockField.opening, 40);
       await controller.setFlour(StockField.incoming, 20);
       await controller.setFlour(StockField.outgoing, 2);
+      // 10 عجنات تستهلك 10 باكو خميرة تلقائياً، فنكتب موجوداً يكفيها.
+      await controller.setUnits(StockItem.yeast, StockField.opening, 12);
       await setBatches(50, 10);
 
       final flour = controller.flour!;

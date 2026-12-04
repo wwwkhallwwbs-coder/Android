@@ -68,7 +68,7 @@ class _DistributionScreenState extends State<DistributionScreen> {
       context: context,
       builder: (_) => _NameDialog(
         title: 'موزع جديد',
-        hint: 'اكتب اسم الموزع',
+        hint: 'مثال: مطعم النيل',
         initial: '',
         onSave: (name) => widget.controller.addDistributor(name),
       ),
