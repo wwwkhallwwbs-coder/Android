@@ -83,7 +83,7 @@ class ExportRepository {
       'format': 'makhbazak-backup',
       'formatVersion': exportFormatVersion,
       'appVersion': appVersion,
-      'schemaVersion': await _db.getVersion(),
+      'schemaVersion': await _schemaVersion(),
       'exportedAt': now.toUtc().toIso8601String(),
       'note': 'صور إشعارات التحويل لا تُصدَّر، وإنما مساراتها على الجهاز فقط.',
       'identity': await _identity(),
@@ -98,6 +98,11 @@ class ExportRepository {
       closedDays: csvRows.length,
       rows: rows,
     );
+  }
+
+  Future<int> _schemaVersion() async {
+    final rows = await _db.rawQuery('PRAGMA user_version');
+    return rows.first['user_version']! as int;
   }
 
   /// من أين جاءت النسخة: الجهاز والدور والمخبز والوكيل (بلا بصمة التفعيل).

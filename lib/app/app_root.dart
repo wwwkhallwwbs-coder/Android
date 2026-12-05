@@ -63,6 +63,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
       _wasReadOnly = controller.readOnly;
       _licenseTimer = Timer.periodic(licenseRecheckEvery, (_) => controller.refreshLicense());
       setState(() => _controller = controller);
+      controller.updates.autoCheck();
     } on Object catch (error) {
       if (mounted) {
         setState(() => _error = error);
@@ -97,6 +98,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
         _controller?.lock();
       }
       _controller?.refreshLicense();
+      _controller?.updates.autoCheck();
     }
   }
 

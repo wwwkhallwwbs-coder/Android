@@ -102,6 +102,7 @@ class ShellActions extends InheritedWidget {
     required this.onContact,
     required this.onPrivacy,
     required this.onLock,
+    this.onUpdates,
     required super.child,
   });
 
@@ -113,6 +114,9 @@ class ShellActions extends InheritedWidget {
   final VoidCallback onPrivacy;
   final VoidCallback onLock;
 
+  /// فتح شاشة التحديثات؛ null حين يكون فحص التحديث غير مفعّل فلا يظهر العنصر.
+  final VoidCallback? onUpdates;
+
   static ShellActions? maybeOf(BuildContext context) {
     return context.dependOnInheritedWidgetOfExactType<ShellActions>();
   }
@@ -122,7 +126,7 @@ class ShellActions extends InheritedWidget {
 }
 
 /// زر القائمة في الترويسة: اسم المخبز، الإعدادات، الاشتراك، تصدير البيانات،
-/// التواصل مع المطور، الخصوصية، قفل التطبيق.
+/// التحديثات (إن فُعّل الفحص)، التواصل مع المطور، الخصوصية، قفل التطبيق.
 class ShellMenuButton extends StatelessWidget {
   const ShellMenuButton({super.key});
 
@@ -142,6 +146,8 @@ class ShellMenuButton extends StatelessWidget {
           actions.onSubscription();
         } else if (value == 'export') {
           actions.onExport();
+        } else if (value == 'updates') {
+          actions.onUpdates?.call();
         } else if (value == 'contact') {
           actions.onContact();
         } else if (value == 'privacy') {
@@ -163,6 +169,8 @@ class ShellMenuButton extends StatelessWidget {
           _menuRow('settings', Icons.settings_outlined, 'الإعدادات'),
         _menuRow('subscription', Icons.workspace_premium_outlined, 'الاشتراك'),
         _menuRow('export', Icons.ios_share, 'تصدير البيانات'),
+        if (actions.onUpdates != null)
+          _menuRow('updates', Icons.system_update_alt, 'التحديثات'),
         _menuRow('contact', Icons.support_agent_outlined, 'التواصل مع المطور'),
         _menuRow('privacy', Icons.privacy_tip_outlined, 'الخصوصية وإخلاء المسؤولية'),
         _menuRow('lock', Icons.lock_outline, 'قفل التطبيق'),

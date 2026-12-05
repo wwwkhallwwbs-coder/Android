@@ -48,7 +48,7 @@ class _FakeSharer implements DataSharer {
 /// شاشة «تصدير البيانات»: تجهّز ملفي JSON وCSV وتسلّمهما للمشاركة، وتعرض الخطأ.
 void main() {
   Future<void> show(WidgetTester tester, _FakeExport export, _FakeSharer sharer) async {
-    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.physicalSize = const Size(800, 9000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(

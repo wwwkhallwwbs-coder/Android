@@ -42,6 +42,9 @@ void main() {
           .setMockMethodCallHandler(SystemChannels.platform, null),
     );
     final links = _FakeLinks(succeeds: succeeds);
+    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(home: ContactScreen(links: links)));
     await tester.pump();
     return links;

@@ -35,6 +35,7 @@ lib/core/sql_script.dart    مقسّم سكريبت SQL
 lib/core/activation.dart    التحقق من رمز التفعيل (Ed25519، بدون إنترنت)
 lib/core/license.dart       الترخيص: مجاني ← اشتراك ← قراءة فقط، وحارس الساعة
 lib/data/export_repository.dart  تصدير البيانات (docs/EXPORT_FORMAT.md)
+lib/core/update_check.dart  فحص التحديث (اختياري، docs/RELEASE.md)
 lib/core/pin_service.dart   رمز PIN (بصمة مملّحة + إيقاف مؤقت بعد 5 محاولات خاطئة)
 lib/data/                   فتح القاعدة والمستودعات (الجهاز، الإعدادات، الأيام والقطعيات)
 lib/app/                    حالة التطبيق (موافقة ← تفعيل ← بيانات ← PIN ← قفل) وجذر الشاشات
@@ -45,7 +46,8 @@ tools/activation.py         إصدار رموز التفعيل (للمصمم ف�
 tools/verify_activation.py  اختبارات رمز التفعيل
 tools/activation_generator.html  مولّد رموز الاشتراك في المتصفح (للمصمم فقط)
 tools/verify_activation_web.js   اختبار المولّد مقابل بايثون (node)
-docs/                       المواصفة والتصميم والقرارات المعمارية
+docs/                       المواصفة والتصميم والقرارات المعمارية ودليل الإصدار (RELEASE.md)
+ci/                         ملفات GitHub Actions الجاهزة للصق (keystore.yml, release.yml)
 .github/workflows/          البناء التلقائي لـ APK
 ```
 

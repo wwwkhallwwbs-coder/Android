@@ -1,0 +1,87 @@
+# يبني نسخة الإصدار ويوقّعها بالمفتاح الثابت (انظر docs/RELEASE.md).
+# يوضع في المستودع باسم .github/workflows/release.yml
+name: Release
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  release:
+    name: بناء نسخة موقّعة
+    runs-on: ubuntu-latest
+    env:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: التحقق من أسرار التوقيع
+        run: |
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS; do
+            if [ -z "${!name}" ]; then
+              echo "السر $name غير موجود. شغّل Keystore أولاً وأضف الأسرار (docs/RELEASE.md)."
+              exit 1
+            fi
+          done
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - run: flutter --version
+
+      - name: توليد ملفات أندرويد
+        run: |
+          if [ ! -d android ]; then
+            flutter create --platforms=android --org com.abdoshams --project-name makhbazak .
+            git checkout -- lib test pubspec.yaml analysis_options.yaml .gitignore
+            git clean -fdq lib test
+          fi
+
+      - name: أيقونة التطبيق وشاشة الإقلاع واسم التطبيق
+        run: |
+          cp -r tools/android_res/. android/app/src/main/res/
+          sed -i 's/android:label="[^"]*"/android:label="مخبزك"/' android/app/src/main/AndroidManifest.xml
+
+      - name: إذن الإنترنت (لفحص التحديث فقط)
+        run: |
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          if ! grep -q 'android.permission.INTERNET' "$MANIFEST"; then
+            sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' "$MANIFEST"
+          fi
+          grep -n 'android.permission.INTERNET' "$MANIFEST"
+
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+
+      - name: بناء نسخة الإصدار
+        run: flutter build apk --release --no-shrink
+
+      - name: توقيع النسخة بالمفتاح الثابت
+        run: |
+          set -e
+          VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}' | tr '+' '-')
+          KS="$RUNNER_TEMP/release.jks"
+          echo "$KEYSTORE_BASE64" | base64 -d > "$KS"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/unsigned.apk"
+          "$BT/zipalign" -p -f 4 "$RUNNER_TEMP/unsigned.apk" "$RUNNER_TEMP/aligned.apk"
+          mkdir -p dist
+          "$BT/apksigner" sign --ks "$KS" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD \
+            --out "dist/makhbazak-$VERSION.apk" "$RUNNER_TEMP/aligned.apk"
+          rm -f "$KS"
+          "$BT/apksigner" verify --verbose --print-certs "dist/makhbazak-$VERSION.apk" | grep -E "Verifies|Number of signers|SHA-256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: makhbazak-release-apk
+          path: dist/*.apk
+          if-no-files-found: error

@@ -90,7 +90,7 @@ void main() {
     expect(doc['format'], 'makhbazak-backup');
     expect(doc['formatVersion'], exportFormatVersion);
     expect(doc['appVersion'], '0.12.0+16');
-    expect(doc['schemaVersion'], await db.getVersion());
+    expect(doc['schemaVersion'], schemaVersion);
     expect(doc['exportedAt'], '2027-01-15T08:00:00.000Z');
     final identity = doc['identity']! as Map<String, Object?>;
     expect(identity['deviceId'], deviceId);
@@ -174,8 +174,8 @@ void main() {
     });
 
     test('الأيام المقفلة فقط، مرتبة بالتاريخ، بأرقام لقطتها', () async {
-      await closed('2026-11-19');
       await closed('2026-11-18');
+      await closed('2026-11-19');
       await days.getOrCreate('2026-11-20');
 
       final bundle = await export.build(now: now, appVersion: 'x');

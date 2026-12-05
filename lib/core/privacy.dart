@@ -5,7 +5,7 @@
 library;
 
 /// رقم نسخة النص. يُرفع عند أي تغيير جوهري في النص فتُطلب الموافقة من جديد.
-const int privacyPolicyVersion = 2;
+const int privacyPolicyVersion = 3;
 
 /// مفتاح الموافقة في التخزين الآمن.
 const String privacyConsentKey = 'privacy_consent';

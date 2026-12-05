@@ -46,6 +46,7 @@ class AppShell extends StatefulWidget {
     required this.onContact,
     required this.onPrivacy,
     required this.onLock,
+    this.onUpdates,
     this.banner,
   });
 
@@ -61,6 +62,9 @@ class AppShell extends StatefulWidget {
   final VoidCallback onContact;
   final VoidCallback onPrivacy;
   final VoidCallback onLock;
+
+  /// شاشة التحديثات؛ null = فحص التحديث غير مفعّل فلا يظهر عنصرها في القائمة.
+  final VoidCallback? onUpdates;
 
   /// شريط فوق التنقل السفلي (حالة الترخيص)، أو null.
   final Widget? banner;
@@ -142,6 +146,7 @@ class AppShellState extends State<AppShell> {
       onContact: widget.onContact,
       onPrivacy: widget.onPrivacy,
       onLock: widget.onLock,
+      onUpdates: widget.onUpdates,
       child: Scaffold(
         backgroundColor: pageBackground,
         body: IndexedStack(

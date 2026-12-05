@@ -108,6 +108,13 @@
 - **الاختبارات:** `test/data/history_test.dart` (قاعدة حقيقية)، `test/history_controller_test.dart`، `test/history_screen_test.dart`، ومجموعة «حساب الشهر» في `test/accounting_test.dart`، و`FakeHistory` في `test/support/fakes.dart`.
 - **التفعيل:** المفتاح العام وُضع في `lib/core/activation_config.dart` (`isActivationConfigured` صار true)، ويحرسه `test/activation_config_test.dart`.
 
+## ملاحظات الإصدار 1.0.0
+
+- **الترقيم بدأ من جديد:** `1.0.0+1` أول نسخة موقّعة بالمفتاح الثابت، وتتضمن كل ما في 0.12.0 أدناه. النسخ `0.x` كانت تجريبية موقّعة بمفاتيح عشوائية (سبب «تعارض الحزمة»). التفاصيل في `docs/RELEASE.md`.
+- **التوقيع الثابت:** `ci/keystore.yml` يولّد المفتاح مرة واحدة (تُنسخ قيمه إلى أسرار المستودع)، و`ci/release.yml` يبني `--release --no-shrink` ثم يوقّع بـ `zipalign` و`apksigner` (مستقل عن صيغة Gradle المولَّدة). الملفان يُلصقان يدوياً في `.github/workflows/` لأن Unpack لا يملك صلاحية تعديل ملفات البناء. `android.yml` يبقى للتحقق ونسخة التجربة.
+- **فحص التحديث (اختياري):** `lib/core/update_check.dart` (تحليل ملف `version.json` ومقارنة رقم البناء، دوال صرفة) و`lib/data/update_checker.dart` (GET واحد على https بمهلة 8 ثوانٍ، بلا بيانات) و`lib/features/update/` (`UpdateController` بفحص تلقائي كل 24 ساعة يتذكر ما وجده، `UpdateBanner`، `UpdateScreen`). العنوان في `lib/core/update_config.dart`، وفارغاً تختفي الميزة كلها (لا عنصر قائمة ولا فحص). يحتاج إذن `INTERNET` في نسخة الإصدار، ونص الخصوصية في النسخة 3.
+- **الخصوصية:** `privacyPolicyVersion = 3` (قسم «التحديثات» واستثناء «لا يحتاج إنترنت»).
+
 ## ملاحظات الإصدار 0.12.0
 
 قرار المستخدم (2026-12-04 و2026-12-05): التطبيق **مجاني حتى 2026-12-31 بلا رمز**، ثم **اشتراك شهري** برمز تفعيل له تاريخ انتهاء، وعند الانتهاء **يُمنع الإدخال وتبقى القراءة والتصدير** لينقل المستخدم بياناته دون ضرر، وتظهر معلومات التواصل (واتساب وبريد وقناة تلجرام).

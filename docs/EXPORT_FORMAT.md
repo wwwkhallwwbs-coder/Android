@@ -16,7 +16,7 @@
   "app": "مخبزك",
   "format": "makhbazak-backup",
   "formatVersion": 1,
-  "appVersion": "0.12.0+16",
+  "appVersion": "1.0.0+1",
   "schemaVersion": 2,
   "exportedAt": "2027-01-15T08:00:00.000Z",
   "note": "...",

@@ -22,6 +22,8 @@ import '../stock/stock_controller.dart';
 import '../stock/stock_screen.dart';
 import '../subscription/license_banner.dart';
 import '../subscription/subscription_screen.dart';
+import '../update/update_banner.dart';
+import '../update/update_screen.dart';
 import 'app_shell.dart';
 
 /// الشاشة الرئيسية: شريط تنقل سفلي بخمسة أقسام (الإنتاج، التوزيع، المصروفات،
@@ -113,6 +115,15 @@ class _HomeScreenState extends State<HomeScreen> {
           export: widget.controller.exporter,
           sharer: widget.sharer,
         ),
+      ),
+    );
+  }
+
+  /// «التحديثات»: الفحص اليدوي والتنزيل.
+  void _openUpdates() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => UpdateScreen(updates: widget.controller.updates, links: widget.links),
       ),
     );
   }
@@ -241,12 +252,20 @@ class _HomeScreenState extends State<HomeScreen> {
       onContact: _openContact,
       onPrivacy: _openPrivacy,
       onLock: widget.controller.lock,
-      banner: ListenableBuilder(
-        listenable: widget.controller,
-        builder: (context, _) => LicenseBanner(
-          state: widget.controller.licenseState,
-          onTap: _openSubscription,
-        ),
+      onUpdates: widget.controller.updates.isConfigured ? _openUpdates : null,
+      banner: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ListenableBuilder(
+            listenable: widget.controller,
+            builder: (context, _) => LicenseBanner(
+              state: widget.controller.licenseState,
+              onTap: _openSubscription,
+            ),
+          ),
+          UpdateBanner(updates: widget.controller.updates, onTap: _openUpdates),
+        ],
       ),
     );
   }

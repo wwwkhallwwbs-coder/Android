@@ -12,6 +12,8 @@ import '../history/history_screen.dart';
 import '../privacy/privacy_screen.dart';
 import '../subscription/subscription_panel.dart';
 import '../subscription/subscription_screen.dart';
+import '../update/update_banner.dart';
+import '../update/update_screen.dart';
 import 'app_shell.dart';
 
 /// لون قسم الاشتراك المنتهي (أحمر هادئ).
@@ -60,6 +62,9 @@ class _ReadOnlyHomeState extends State<ReadOnlyHome> {
         ),
       );
 
+  void _openUpdates() =>
+      _push(UpdateScreen(updates: widget.controller.updates, links: widget.links));
+
   void _openContact() => _push(ContactScreen(links: widget.links));
 
   void _openPrivacy() =>
@@ -107,6 +112,8 @@ class _ReadOnlyHomeState extends State<ReadOnlyHome> {
       onContact: _openContact,
       onPrivacy: _openPrivacy,
       onLock: widget.controller.lock,
+      onUpdates: widget.controller.updates.isConfigured ? _openUpdates : null,
+      banner: UpdateBanner(updates: widget.controller.updates, onTap: _openUpdates),
     );
   }
 }

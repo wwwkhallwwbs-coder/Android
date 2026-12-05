@@ -6,6 +6,7 @@ import '../core/license.dart';
 import '../core/pin_service.dart';
 import '../core/privacy.dart';
 import '../core/secret_store.dart';
+import '../core/update_check.dart';
 import '../data/account_repository.dart';
 import '../data/day_repository.dart';
 import '../data/distribution_repository.dart';
@@ -17,7 +18,9 @@ import '../data/models.dart';
 import '../data/settings_repository.dart';
 import '../data/remittance_repository.dart';
 import '../data/stock_repository.dart';
+import '../data/update_checker.dart';
 import '../data/util.dart';
+import '../features/update/update_controller.dart';
 import 'diagnostics.dart';
 
 /// مراحل التطبيق عند الفتح:
@@ -38,9 +41,16 @@ class AppController extends ChangeNotifier {
     required this.secrets,
     required this.activationPublicKey,
     DateTime Function()? clock,
+    UpdateChecker? updateChecker,
   })  : devices = DeviceRepository(db),
         pin = PinService(secrets, clock: clock),
-        license = LicenseKeeper(secrets, clock: clock);
+        license = LicenseKeeper(secrets, clock: clock),
+        updates = UpdateController(
+          checker: updateChecker ?? const HttpUpdateChecker(),
+          secrets: secrets,
+          currentBuild: parseBuildNumber(appBuildLabel) ?? 0,
+          clock: clock,
+        );
 
   /// يجهّز المتحكم ويقرأ حالة الجهاز المحفوظة.
   static Future<AppController> open({
@@ -48,12 +58,14 @@ class AppController extends ChangeNotifier {
     required SecretStore secrets,
     required List<int>? activationPublicKey,
     DateTime Function()? clock,
+    UpdateChecker? updateChecker,
   }) async {
     final controller = AppController._(
       db: db,
       secrets: secrets,
       activationPublicKey: activationPublicKey,
       clock: clock,
+      updateChecker: updateChecker,
     );
     await controller._load();
     return controller;
@@ -69,6 +81,9 @@ class AppController extends ChangeNotifier {
 
   /// الترخيص: مجاني حتى نهاية 2026 ثم اشتراك برمز بتاريخ انتهاء.
   final LicenseKeeper license;
+
+  /// فحص التحديث (اختياري، يعمل فقط إن ضُبط عنوان الملف في `update_config.dart`).
+  final UpdateController updates;
 
   /// حالة الترخيص الحالية (تُحدَّث عند الفتح وبعد كل رمز وعند [refreshLicense]).
   late LicenseState licenseState;
@@ -172,6 +187,12 @@ class AppController extends ChangeNotifier {
     } on LicenseException catch (e) {
       return e.message;
     }
+  }
+
+  @override
+  void dispose() {
+    updates.dispose();
+    super.dispose();
   }
 
   /// الجهاز في وضع القراءة فقط: انتهى المجان أو الاشتراك.

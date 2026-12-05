@@ -36,6 +36,7 @@ void main() {
   late int settingsCalls;
   late int subscriptionCalls;
   late int exportCalls;
+  late int updatesCalls;
   late int contactCalls;
   late int privacyCalls;
   late int lockCalls;
@@ -71,6 +72,7 @@ void main() {
     settingsCalls = 0;
     subscriptionCalls = 0;
     exportCalls = 0;
+    updatesCalls = 0;
     contactCalls = 0;
     privacyCalls = 0;
     lockCalls = 0;
@@ -79,6 +81,7 @@ void main() {
   Future<void> show(
     WidgetTester tester, {
     bool withSettings = true,
+    bool withUpdates = false,
     Widget? banner,
   }) async {
     await tester.pumpWidget(
@@ -92,6 +95,7 @@ void main() {
               : null,
           onSubscription: () => subscriptionCalls++,
           onExport: () => exportCalls++,
+          onUpdates: withUpdates ? () => updatesCalls++ : null,
           banner: banner,
           onContact: () => contactCalls++,
           onPrivacy: () => privacyCalls++,
@@ -281,6 +285,28 @@ void main() {
 
     expect(exportCalls, 1);
     expect(subscriptionCalls, 0);
+  });
+
+  testWidgets('التحديثات: لا تظهر في القائمة ما لم يُفعَّل الفحص', (tester) async {
+    await show(tester);
+
+    await tester.tap(find.byTooltip('القائمة'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('التحديثات'), findsNothing);
+    expect(updatesCalls, 0);
+  });
+
+  testWidgets('التحديثات: عنصر القائمة يفتح شاشتها', (tester) async {
+    await show(tester, withUpdates: true);
+
+    await tester.tap(find.byTooltip('القائمة'));
+    await tester.pumpAndSettle();
+    expect(find.text('التحديثات'), findsOneWidget);
+    await tester.tap(find.text('التحديثات'));
+    await tester.pumpAndSettle();
+
+    expect(updatesCalls, 1);
   });
 
   testWidgets('وضع القراءة فقط: بلا إعدادات في القائمة وتبقى البقية', (tester) async {
