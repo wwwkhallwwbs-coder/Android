@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../features/activation/activation_screen.dart';
 import '../features/home/home_screen.dart';
+import '../features/home/read_only_home.dart';
 import '../features/pin/create_pin_screen.dart';
 import '../features/pin/enter_pin_screen.dart';
 import '../features/privacy/privacy_screen.dart';
@@ -13,6 +16,9 @@ typedef AppLoader = Future<AppController> Function();
 
 /// بعد هذه المدة في الخلفية يُقفل التطبيق ويطلب PIN عند الرجوع إليه.
 const Duration relockAfter = Duration(minutes: 1);
+
+/// كل كم دقيقة يُعاد حساب الترخيص والتطبيق مفتوح (لينتقل للقراءة فقط عند الانتهاء).
+const Duration licenseRecheckEvery = Duration(minutes: 10);
 
 /// جذر التطبيق: شاشة البداية أثناء التحميل، ثم الشاشة المناسبة لمرحلة التطبيق.
 class AppRoot extends StatefulWidget {
@@ -31,6 +37,8 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
   AppController? _controller;
   Object? _error;
   DateTime? _pausedAt;
+  Timer? _licenseTimer;
+  bool _wasReadOnly = false;
 
   @override
   void initState() {
@@ -52,6 +60,8 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
         return;
       }
       controller.addListener(_onControllerChanged);
+      _wasReadOnly = controller.readOnly;
+      _licenseTimer = Timer.periodic(licenseRecheckEvery, (_) => controller.refreshLicense());
       setState(() => _controller = controller);
     } on Object catch (error) {
       if (mounted) {
@@ -62,9 +72,16 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
 
   /// عند خروج التطبيق من حالة «مفتوح» (قفل) نغلق أي شاشة مفتوحة فوق الرئيسية،
   /// حتى لا تبقى الإعدادات ظاهرة خلف شاشة PIN.
+  /// وكذلك عند تغيّر وضع القراءة فقط (انتهى الترخيص أو جُدِّد)، فلا تبقى شاشة
+  /// إدخال مفتوحة بعد انتهائه.
   void _onControllerChanged() {
     final controller = _controller;
-    if (controller != null && controller.stage != AppStage.unlocked && mounted) {
+    if (controller == null || !mounted) {
+      return;
+    }
+    final readOnlyChanged = controller.readOnly != _wasReadOnly;
+    _wasReadOnly = controller.readOnly;
+    if (controller.stage != AppStage.unlocked || readOnlyChanged) {
       Navigator.of(context).popUntil((route) => route.isFirst);
     }
   }
@@ -79,12 +96,14 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
       if (pausedAt != null && DateTime.now().difference(pausedAt) >= relockAfter) {
         _controller?.lock();
       }
+      _controller?.refreshLicense();
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _licenseTimer?.cancel();
     _controller?.removeListener(_onControllerChanged);
     _controller?.dispose();
     super.dispose();
@@ -127,7 +146,9 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
           case AppStage.locked:
             return EnterPinScreen(controller: controller);
           case AppStage.unlocked:
-            return HomeScreen(controller: controller);
+            return controller.readOnly
+                ? ReadOnlyHome(controller: controller)
+                : HomeScreen(controller: controller);
         }
       },
     );

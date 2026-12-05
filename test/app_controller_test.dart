@@ -4,19 +4,20 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:makhbazak/app/app_controller.dart';
 import 'package:makhbazak/core/privacy.dart';
+import 'package:makhbazak/core/license.dart';
 import 'package:makhbazak/core/pin_service.dart';
 import 'package:makhbazak/core/secret_store.dart';
 import 'package:makhbazak/data/app_database.dart';
 import 'package:makhbazak/data/settings_repository.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-// نفس متجه الاختبار في activation_test.dart: رمز مربوط بكود الجهاز K7QZ2MWD4A.
-const String _publicKey = 'hHl28fyv8oURVyqMHXApwC/YpJZMJVQC46BkGsB5evQ=';
-const String _device = 'K7QZ2MWD4A';
-const String _code =
-    'MKZ1-XMWJM-M5GU6-H2FYD-2G77B-4FPZ4-K3OU2-MCSHF-X5NQK-J3BGN-JY6VY-5VC5B-'
-    'CARR5-CYTYC-3FDEB-OWB5W-FBIYQ-RZTNM-J2IKP-7XQ2J-7BQZX-2CKNJ-NNDC7-DBM5S-'
-    'W45D4-JM3VC-WRSJV-LUINC-BPQZD-AMRWG-EYTEM-I';
+import 'support/activation_vectors.dart';
+
+// متجهات التفعيل في support/activation_vectors.dart: رموز مربوطة بكود الجهاز K7QZ2MWD4A.
+// الجهاز هنا بعد انتهاء المجان (يناير 2027) ما لم يُذكر غير ذلك.
+const String _publicKey = vectorPublicKey;
+const String _device = vectorDevice;
+const String _code = vectorJan; // صالح حتى 2027-02-09
 
 void main() {
   sqfliteFfiInit();
@@ -36,7 +37,7 @@ void main() {
       path: inMemoryDatabasePath,
       factory: databaseFactoryFfi,
     );
-    now = DateTime(2026, 11, 24, 10);
+    now = DateTime(2027, 1, 15, 10);
     // المستخدم وافق على الخصوصية مسبقاً في أغلب الاختبارات.
     secrets = MemorySecretStore({
       deviceCodeKey: _device,
@@ -182,7 +183,7 @@ void main() {
     expect(RegExp(r'^[0-9a-f]{64}$').hasMatch(hash), isTrue);
 
     final link = await db.query('agent_bakery');
-    expect(link.first['started_at'], '2026-11-01');
+    expect(link.first['started_at'], '2027-01-01');
   });
 
   test('إعادة فتح التطبيق بعد الإعداد تطلب PIN، والبيانات محفوظة', () async {
@@ -241,9 +242,156 @@ void main() {
     await controller.settings.set(SettingKeys.windowPrice, 100);
     await controller.settings.set(SettingKeys.distributionPrice, 90);
     // اليوم داخل الشهر الذي بدأ فيه الوكيل (أول الشهر الحالي).
-    final day = await controller.days.getOrCreate('2026-11-03');
+    final day = await controller.days.getOrCreate('2027-01-03');
     expect(day.windowPrice, 100);
     expect(day.targetPerSack, 900);
+  });
+
+  group('الفترة المجانية والاشتراك', () {
+    Future<AppController> openAt(DateTime time, {Map<String, String>? extra}) {
+      now = time;
+      secrets = MemorySecretStore({
+        deviceCodeKey: _device,
+        privacyConsentKey: privacyConsentRecord(time),
+        ...?extra,
+      });
+      return openController();
+    }
+
+    test('داخل المجان: يبدأ المستخدم بلا رمز، والجهاز يحمل بصمة المجان', () async {
+      final controller = await openAt(DateTime(2026, 12, 10, 10));
+      expect(controller.stage, AppStage.needsSetup);
+      expect(controller.licenseState.status, LicenseStatus.free);
+      expect(controller.readOnly, isFalse);
+
+      await controller.completeSetup(bakeryName: 'مخبز', agentName: 'وكيل', now: now);
+      expect(controller.stage, AppStage.needsPin);
+      final rows = await db.query('device');
+      expect(rows.single['activation_code_hash'], freePeriodCodeHash);
+
+      await controller.createPin('1234');
+      expect(controller.stage, AppStage.unlocked);
+    });
+
+    test('آخر يوم مجاني ما زال مجانياً، وأول يناير يبدأ بالقراءة فقط', () async {
+      final last = await openAt(DateTime(2026, 12, 31, 23, 30));
+      expect(last.licenseState.status, LicenseStatus.free);
+      expect(last.stage, AppStage.needsSetup);
+
+      final first = await openAt(DateTime(2027, 1, 1, 0, 5));
+      expect(first.licenseState.status, LicenseStatus.expired);
+      expect(first.stage, AppStage.needsActivation);
+    });
+
+    test('انتهاء المجان بعد الإعداد: قراءة فقط، والكتابة مغلقة في القاعدة نفسها', () async {
+      final controller = await openAt(DateTime(2026, 12, 20, 10));
+      await controller.completeSetup(bakeryName: 'مخبز', agentName: 'وكيل', now: now);
+      await controller.createPin('1234');
+      await controller.settings.set(SettingKeys.windowPrice, 100);
+
+      var notified = 0;
+      controller.addListener(() => notified++);
+      now = DateTime(2027, 1, 1, 8);
+      await controller.refreshLicense();
+
+      expect(controller.readOnly, isTrue);
+      expect(controller.stage, AppStage.unlocked);
+      expect(notified, 1);
+      // القراءة تعمل والكتابة مرفوضة من القاعدة.
+      expect(await controller.settings.getInt(SettingKeys.windowPrice), 100);
+      await expectLater(
+        controller.settings.set(SettingKeys.windowPrice, 120),
+        throwsA(isA<DatabaseException>()),
+      );
+      expect(await controller.settings.getInt(SettingKeys.windowPrice), 100);
+
+      // لا إشعار جديد ما دامت الحالة نفسها.
+      await controller.refreshLicense();
+      expect(notified, 1);
+
+      // رمز اشتراك يعيد الكتابة فوراً.
+      now = DateTime(2027, 1, 15, 10);
+      expect(await controller.submitActivationCode(_code), isNull);
+      expect(controller.readOnly, isFalse);
+      expect(controller.licenseState.status, LicenseStatus.active);
+      await controller.settings.set(SettingKeys.windowPrice, 120);
+      expect(await controller.settings.getInt(SettingKeys.windowPrice), 120);
+    });
+
+    test('فتح التطبيق بعد انتهاء المجان يبدأ مقفلاً للقراءة، ويُفتح بعد PIN', () async {
+      var controller = await openAt(DateTime(2026, 12, 20, 10));
+      await controller.completeSetup(bakeryName: 'مخبز', agentName: 'وكيل', now: now);
+      await controller.createPin('1234');
+
+      now = DateTime(2027, 1, 3, 9);
+      controller = await openController();
+      expect(controller.readOnly, isTrue);
+      expect(controller.stage, AppStage.locked);
+      expect((await controller.unlock('1234')).isOk, isTrue);
+      expect(controller.stage, AppStage.unlocked);
+      expect(controller.readOnly, isTrue);
+    });
+
+    test('الفتح بالـ PIN يعيد حساب الترخيص بعد مرور الوقت', () async {
+      final controller = await openAt(DateTime(2026, 12, 30, 10));
+      await controller.completeSetup(bakeryName: 'مخبز', agentName: 'وكيل', now: now);
+      await controller.createPin('1234');
+      controller.lock();
+      expect(controller.readOnly, isFalse);
+
+      now = DateTime(2027, 1, 2, 10);
+      expect((await controller.unlock('1234')).isOk, isTrue);
+      expect(controller.readOnly, isTrue);
+    });
+
+    test('الاشتراك يبقى بعد إعادة التشغيل فلا يُطلب الرمز ثانية', () async {
+      final first = await openController();
+      expect(await first.submitActivationCode(_code), isNull);
+
+      final reopened = await openController();
+      expect(reopened.licenseState.status, LicenseStatus.active);
+      expect(reopened.stage, AppStage.needsSetup);
+    });
+
+    test('تجديد الاشتراك لجهاز يعمل يمدد المدة', () async {
+      final controller = await openController();
+      await controller.submitActivationCode(_code);
+      await controller.completeSetup(bakeryName: 'مخبز', agentName: 'وكيل', now: now);
+      await controller.createPin('1234');
+
+      now = DateTime(2027, 2, 8, 10);
+      expect(await controller.submitActivationCode(vectorFeb), isNull);
+      expect(controller.licenseState.endsOn, '2027-03-10');
+      expect(controller.licenseState.status, LicenseStatus.active);
+    });
+
+    test('رمز منتهٍ أو قديم أو لمالك: رسائل واضحة ولا تتغير المرحلة', () async {
+      final controller = await openController();
+
+      final expired = await controller.submitActivationCode(vectorExpired);
+      expect(expired, contains('انتهت صلاحية'));
+      expect(controller.stage, AppStage.needsActivation);
+
+      final owner = await controller.submitActivationCode(vectorOwner);
+      expect(owner, contains('المالك'));
+      expect(controller.stage, AppStage.needsActivation);
+
+      expect(await controller.submitActivationCode(_code), isNull);
+      final repeated = await controller.submitActivationCode(_code);
+      expect(repeated, contains('مُدخَل من قبل'));
+      final old = await controller.submitActivationCode(vectorOld);
+      expect(old, contains('أقدم'));
+      expect(controller.licenseState.endsOn, '2027-02-09');
+    });
+
+    test('إرجاع ساعة الهاتف لا يعيد المجان ولا الاشتراك المنتهي', () async {
+      final controller = await openAt(DateTime(2027, 1, 20, 10));
+      expect(controller.readOnly, isFalse == false);
+      now = DateTime(2026, 12, 15, 10);
+      await controller.refreshLicense();
+      expect(controller.readOnly, isTrue);
+      expect(controller.licenseState.today, '2027-01-20');
+    });
   });
 
   test('المستودعات غير متاحة قبل التفعيل', () async {

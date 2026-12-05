@@ -108,6 +108,19 @@
 - **الاختبارات:** `test/data/history_test.dart` (قاعدة حقيقية)، `test/history_controller_test.dart`، `test/history_screen_test.dart`، ومجموعة «حساب الشهر» في `test/accounting_test.dart`، و`FakeHistory` في `test/support/fakes.dart`.
 - **التفعيل:** المفتاح العام وُضع في `lib/core/activation_config.dart` (`isActivationConfigured` صار true)، ويحرسه `test/activation_config_test.dart`.
 
+## ملاحظات الإصدار 0.12.0
+
+قرار المستخدم (2026-12-04 و2026-12-05): التطبيق **مجاني حتى 2026-12-31 بلا رمز**، ثم **اشتراك شهري** برمز تفعيل له تاريخ انتهاء، وعند الانتهاء **يُمنع الإدخال وتبقى القراءة والتصدير** لينقل المستخدم بياناته دون ضرر، وتظهر معلومات التواصل (واتساب وبريد وقناة تلجرام).
+
+- **الترخيص:** `lib/core/license.dart` (`evaluateLicense` دالة صرفة، و`LicenseKeeper` للتخزين وحارس الساعة). التفاصيل في `docs/ACTIVATION.md`. رمز التفعيل صار بحقل خامس «آخر يوم صالح» (`ActivationInfo.validUntil`).
+- **الإنفاذ على مستويين:** واجهة (`ReadOnlyHome` لا تبني شاشات الإدخال، و`HistoryPanel(readOnly)` يخفي أزرار طلب التعديل) وقاعدة (`PRAGMA query_only` عبر `_applyWriteGate`). `AppRoot` يبدّل بينهما عند تغيّر `controller.readOnly` ويعيد الحساب عند الاستئناف وكل 10 دقائق.
+- **الاشتراك:** `SubscriptionPanel` (حالة + إرسال الكود للمطور + لصق الرمز + التصدير) تُستعمل في شاشة التفعيل لجهاز جديد، وشاشة القراءة فقط، و«القائمة ⋮ ← الاشتراك». `LicenseBanner` شريط فوق التنقل السفلي.
+- **التصدير (للنقل لاحقاً):** `ExportRepository` ← `makhbazak-backup-*.json` (كل الجداول عدا `device` و`sync_*`، بمعرّفاتها كما هي، مع `identity` و`counts`) و`makhbazak-days-*.csv` (أيام مقفلة، UTF-8 + BOM). العقد في `docs/EXPORT_FORMAT.md` ليقرأه مستورد نسخة المالك والسحابة. المشاركة عبر `share_plus` (حزمة جديدة) خلف واجهة `DataSharer`.
+- **القائمة ⋮:** صارت: الإعدادات (تختفي في القراءة فقط) · الاشتراك · تصدير البيانات · التواصل مع المطور · الخصوصية · قفل التطبيق.
+- **التواصل:** أضيفت قناة تلجرام `https://t.me/makhbzak`.
+- **الخصوصية:** `privacyPolicyVersion = 2` (قسم «الاشتراك والترخيص» وتنبيه النسخ الاحتياطي)، فيُطلب قبولها من جديد.
+- **المولّد:** `tools/activation_generator.html` يختار مدة الاشتراك (30 يوماً افتراضياً) أو تاريخاً محدداً، و`tools/activation.py sign` يتطلب `--days` أو `--until`.
+
 ## ملاحظات الإصدار 0.11.0
 
 - **لا تخطي للتفعيل:** حُذف الزر وما يتبعه من `AppController`؛ مرحلة `needsActivation` لا تخرج إلا برمز صالح (اختبار يحرس ذلك).

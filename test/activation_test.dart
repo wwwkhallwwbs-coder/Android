@@ -4,16 +4,14 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:makhbazak/core/activation.dart';
 
-// متجه اختبار مولَّد بـ tools/activation.py بمفاتيح مؤقتة حُذفت فور التوليد.
-// هذه المفاتيح للاختبار فقط ولا علاقة لها بمفتاح التفعيل الحقيقي.
-const String _publicKey = 'hHl28fyv8oURVyqMHXApwC/YpJZMJVQC46BkGsB5evQ=';
-const String _otherPublicKey = 'Gxx3FdppKVU4qs1urUxKy6hOxaQrIjAiL2MS9z5kYZ8=';
-const String _device = 'K7QZ2MWD4A';
-const String _otherDevice = 'K7QZ2MWD4B';
-const String _code =
-    'MKZ1-XMWJM-M5GU6-H2FYD-2G77B-4FPZ4-K3OU2-MCSHF-X5NQK-J3BGN-JY6VY-5VC5B-'
-    'CARR5-CYTYC-3FDEB-OWB5W-FBIYQ-RZTNM-J2IKP-7XQ2J-7BQZX-2CKNJ-NNDC7-DBM5S-'
-    'W45D4-JM3VC-WRSJV-LUINC-BPQZD-AMRWG-EYTEM-I';
+import 'support/activation_vectors.dart';
+
+// المتجهات في support/activation_vectors.dart (مفاتيح مؤقتة للاختبار فقط).
+const String _publicKey = vectorPublicKey;
+const String _otherPublicKey = vectorOtherPublicKey;
+const String _device = vectorDevice;
+const String _otherDevice = vectorOtherDevice;
+const String _code = vectorJan;
 
 const String _alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
@@ -35,7 +33,31 @@ void main() {
     final info = await _verify();
     expect(info.role, 'agent');
     expect(info.device, _device);
+    expect(info.issued, '20270110');
+    expect(info.validUntil, '20270209');
+  });
+
+  test('الرمز القديم بلا تاريخ انتهاء ما زال يُقرأ: validUntil فارغ', () async {
+    final info = await _verify(code: vectorLegacy);
+    expect(info.role, 'agent');
     expect(info.issued, '20261121');
+    expect(info.validUntil, isNull);
+  });
+
+  test('رمز لدور المالك يُقرأ بدوره (يرفضه التطبيق لاحقاً)', () async {
+    final info = await _verify(code: vectorOwner);
+    expect(info.role, 'owner');
+    expect(info.validUntil, '20270209');
+  });
+
+  test('حمولة موقَّعة صحيحة لكن تواريخها أو حقولها فاسدة تُرفض', () async {
+    for (final bad in [vectorBadOrder, vectorBadDate, vectorBadIssued, vectorSixParts]) {
+      await expectLater(
+        _verify(code: bad),
+        throwsA(isA<ActivationException>()),
+        reason: 'كان يجب أن يُرفض: $bad',
+      );
+    }
   });
 
   test('لا يعمل على جهاز آخر', () async {

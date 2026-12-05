@@ -11,6 +11,8 @@ import '../distribution/distribution_controller.dart';
 import '../distribution/distribution_screen.dart';
 import '../expenses/expenses_controller.dart';
 import '../expenses/expenses_screen.dart';
+import '../export/data_sharer.dart';
+import '../export/export_screen.dart';
 import '../history/history_controller.dart';
 import '../privacy/privacy_screen.dart';
 import '../production/production_controller.dart';
@@ -18,6 +20,8 @@ import '../production/production_screen.dart';
 import '../settings/settings_screen.dart';
 import '../stock/stock_controller.dart';
 import '../stock/stock_screen.dart';
+import '../subscription/license_banner.dart';
+import '../subscription/subscription_screen.dart';
 import 'app_shell.dart';
 
 /// الشاشة الرئيسية: شريط تنقل سفلي بخمسة أقسام (الإنتاج، التوزيع، المصروفات،
@@ -28,12 +32,16 @@ class HomeScreen extends StatefulWidget {
     super.key,
     required this.controller,
     this.links = const DeviceExternalLinks(),
+    this.sharer = const DeviceDataSharer(),
   });
 
   final AppController controller;
 
   /// فتح واتساب والبريد (يستبدله الاختبار).
   final ExternalLinks links;
+
+  /// مشاركة ملفات التصدير (يستبدله الاختبار).
+  final DataSharer sharer;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -95,6 +103,31 @@ class _HomeScreenState extends State<HomeScreen> {
     if (saved == true && mounted) {
       _shellKey.currentState?.selectTab(0);
     }
+  }
+
+  /// «تصدير البيانات»: نسخة JSON كاملة وملف CSV لحسابات الأيام.
+  void _openExport() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => ExportScreen(
+          export: widget.controller.exporter,
+          sharer: widget.sharer,
+        ),
+      ),
+    );
+  }
+
+  /// «الاشتراك»: الحالة وتجديد الاشتراك برمز جديد.
+  void _openSubscription() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => SubscriptionScreen(
+          controller: widget.controller,
+          links: widget.links,
+          onExport: _openExport,
+        ),
+      ),
+    );
   }
 
   /// «التواصل مع المطور»: واتساب وبريد.
@@ -203,9 +236,18 @@ class _HomeScreenState extends State<HomeScreen> {
       tabs: _tabs,
       bakeryName: widget.controller.bakeryName ?? 'مخبزك',
       onSettings: _openSettings,
+      onSubscription: _openSubscription,
+      onExport: _openExport,
       onContact: _openContact,
       onPrivacy: _openPrivacy,
       onLock: widget.controller.lock,
+      banner: ListenableBuilder(
+        listenable: widget.controller,
+        builder: (context, _) => LicenseBanner(
+          state: widget.controller.licenseState,
+          onTap: _openSubscription,
+        ),
+      ),
     );
   }
 }

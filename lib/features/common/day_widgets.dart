@@ -89,13 +89,16 @@ ThemeData sectionTheme(ThemeData base, AccentColors accent) {
   );
 }
 
-/// إجراءات القائمة العامة (الإعدادات والتواصل مع المطور والخصوصية وقفل التطبيق)
-/// يوفرها الشريط السفلي للأقسام التي تحته. بدونه (في الاختبارات) لا تظهر القائمة.
+/// إجراءات القائمة العامة (الإعدادات والاشتراك وتصدير البيانات والتواصل مع المطور
+/// والخصوصية وقفل التطبيق) يوفرها الشريط السفلي للأقسام التي تحته. بدونه (في
+/// الاختبارات) لا تظهر القائمة. [onSettings] فارغ يُخفي «الإعدادات» (وضع القراءة فقط).
 class ShellActions extends InheritedWidget {
   const ShellActions({
     super.key,
     required this.bakeryName,
     required this.onSettings,
+    required this.onSubscription,
+    required this.onExport,
     required this.onContact,
     required this.onPrivacy,
     required this.onLock,
@@ -103,7 +106,9 @@ class ShellActions extends InheritedWidget {
   });
 
   final String bakeryName;
-  final VoidCallback onSettings;
+  final VoidCallback? onSettings;
+  final VoidCallback onSubscription;
+  final VoidCallback onExport;
   final VoidCallback onContact;
   final VoidCallback onPrivacy;
   final VoidCallback onLock;
@@ -116,7 +121,8 @@ class ShellActions extends InheritedWidget {
   bool updateShouldNotify(ShellActions oldWidget) => bakeryName != oldWidget.bakeryName;
 }
 
-/// زر القائمة في الترويسة: اسم المخبز، الإعدادات، التواصل مع المطور، الخصوصية، قفل التطبيق.
+/// زر القائمة في الترويسة: اسم المخبز، الإعدادات، الاشتراك، تصدير البيانات،
+/// التواصل مع المطور، الخصوصية، قفل التطبيق.
 class ShellMenuButton extends StatelessWidget {
   const ShellMenuButton({super.key});
 
@@ -131,7 +137,11 @@ class ShellMenuButton extends StatelessWidget {
       icon: const Icon(Icons.more_vert, color: Colors.white),
       onSelected: (value) {
         if (value == 'settings') {
-          actions.onSettings();
+          actions.onSettings?.call();
+        } else if (value == 'subscription') {
+          actions.onSubscription();
+        } else if (value == 'export') {
+          actions.onExport();
         } else if (value == 'contact') {
           actions.onContact();
         } else if (value == 'privacy') {
@@ -149,7 +159,10 @@ class ShellMenuButton extends StatelessWidget {
           ),
         ),
         const PopupMenuDivider(),
-        _menuRow('settings', Icons.settings_outlined, 'الإعدادات'),
+        if (actions.onSettings != null)
+          _menuRow('settings', Icons.settings_outlined, 'الإعدادات'),
+        _menuRow('subscription', Icons.workspace_premium_outlined, 'الاشتراك'),
+        _menuRow('export', Icons.ios_share, 'تصدير البيانات'),
         _menuRow('contact', Icons.support_agent_outlined, 'التواصل مع المطور'),
         _menuRow('privacy', Icons.privacy_tip_outlined, 'الخصوصية وإخلاء المسؤولية'),
         _menuRow('lock', Icons.lock_outline, 'قفل التطبيق'),

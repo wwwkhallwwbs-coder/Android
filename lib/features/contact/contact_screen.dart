@@ -87,6 +87,22 @@ class _ContactScreenState extends State<ContactScreen> {
               ),
               onCopy: () => _copy(developerEmail, 'تم نسخ العنوان'),
             ),
+            const SizedBox(height: 12),
+            _ContactCard(
+              icon: Icons.campaign_outlined,
+              title: 'قناة تلجرام',
+              value: developerTelegramDisplay,
+              valueKey: const ValueKey<String>('contact-telegram-value'),
+              openKey: const ValueKey<String>('contact-telegram'),
+              copyKey: const ValueKey<String>('contact-telegram-copy'),
+              openLabel: 'فتح القناة',
+              onOpen: () => _open(
+                developerTelegramUri,
+                developerTelegramUri.toString(),
+                'تعذر فتح تلجرام. نسخنا رابط القناة، الصقه في المتصفح.',
+              ),
+              onCopy: () => _copy(developerTelegramUri.toString(), 'تم نسخ رابط القناة'),
+            ),
             if (_message != null) ...[
               const SizedBox(height: 16),
               DayWarningBanner(

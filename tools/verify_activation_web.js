@@ -82,11 +82,14 @@ try {
   const pubB64 = MKZ.toB64(MKZ.publicFromSeed(seed));
   const device = 'K7QZ2MWD4A';
   for (const role of ['agent', 'owner']) {
-    const code = MKZ.makeCode(seed, role, 'k7qz2-mwd4a', '20261202');
+    const code = MKZ.makeCode(seed, role, 'k7qz2-mwd4a', '20261202', '20270101');
     assert(code.startsWith('MKZ1-'), code);
     const r = py(['verify', '--code', code, '--device', 'K7QZ2-MWD4A', '--pubkey', pubB64]);
     assert.strictEqual(r.status, 0, r.stderr);
-    assert(r.stdout.includes(role) && r.stdout.includes(device) && r.stdout.includes('20261202'), r.stdout);
+    assert(
+      r.stdout.includes(role) && r.stdout.includes(device) && r.stdout.includes('20261202') && r.stdout.includes('20270101'),
+      r.stdout,
+    );
     const other = py(['verify', '--code', code, '--device', 'K7QZ2MWD4B', '--pubkey', pubB64]);
     assert.notStrictEqual(other.status, 0, 'جهاز آخر يجب أن يُرفض');
   }
@@ -99,16 +102,40 @@ try {
   const pubFromPy = py(['--key', pemPath, 'pubkey']);
   assert.strictEqual(pubFromPy.status, 0, pubFromPy.stderr);
   assert.strictEqual(pubFromPy.stdout.trim(), pubB64, 'بايثون يقرأ PEM الصفحة ويستخرج المفتاح نفسه');
-  const signed = py(['--key', pemPath, 'sign', '--device', device, '--role', 'agent', '--issued', '20261202']);
+  const signed = py(['--key', pemPath, 'sign', '--device', device, '--role', 'agent', '--issued', '20261202', '--until', '20270201']);
   assert.strictEqual(signed.status, 0, signed.stderr);
   const info = MKZ.verifyCode(MKZ.fromB64(pubB64), signed.stdout.trim(), device);
-  assert.deepStrictEqual(info, { role: 'agent', device, issued: '20261202' });
+  assert.deepStrictEqual(info, { role: 'agent', device, issued: '20261202', until: '20270201' });
   // الرمز نفسه من الصفحة مطابق بالبايت لرمز بايثون (التوقيع حتمي)
-  assert.strictEqual(MKZ.makeCode(seed, 'agent', device, '20261202'), signed.stdout.trim(), 'رمز الصفحة = رمز بايثون');
+  assert.strictEqual(MKZ.makeCode(seed, 'agent', device, '20261202', '20270201'), signed.stdout.trim(), 'رمز الصفحة = رمز بايثون');
+
+  /* --days في بايثون = addDays في الصفحة (عبر الأشهر والسنة الكبيسة) */
+  for (const [issued, days] of [['20261202', 30], ['20271231', 1], ['20280228', 2], ['20270131', 365], ['20261231', 7]]) {
+    const byDays = py(['--key', pemPath, 'sign', '--device', device, '--issued', issued, '--days', String(days)]);
+    assert.strictEqual(byDays.status, 0, byDays.stderr);
+    assert.strictEqual(
+      MKZ.makeCode(seed, 'agent', device, issued, MKZ.addDays(issued, days)),
+      byDays.stdout.trim(),
+      `addDays ${issued} + ${days}`,
+    );
+  }
+
+  /* رمز قديم بلا انتهاء (4 حقول) تقبله الصفحة ويرجع until = null */
+  const legacy = MKZ.makeCode(seed, 'agent', device, '20261202');
+  assert.deepStrictEqual(MKZ.verifyCode(MKZ.fromB64(pubB64), legacy, device), {
+    role: 'agent', device, issued: '20261202', until: null,
+  });
+  assert.strictEqual(py(['verify', '--code', legacy, '--device', device, '--pubkey', pubB64]).status, 0);
+
+  /* تواريخ الانتهاء الخاطئة تُرفض في الصفحة */
+  assert.throws(() => MKZ.makeCode(seed, 'agent', device, '20261202', '20261201'), /قبل تاريخ الإصدار/);
+  assert.throws(() => MKZ.makeCode(seed, 'agent', device, '20261202', '20270230'), /ليس تاريخاً حقيقياً/);
+  assert.throws(() => MKZ.makeCode(seed, 'agent', device, '20261202', '2027-01-01'), /YYYYMMDD/);
+  assert.throws(() => MKZ.makeCode(seed, 'agent', device, '20261302', '20270101'), /ليس تاريخاً حقيقياً/);
 
   /* 6) الرفض */
   const pub = MKZ.fromB64(pubB64);
-  const good = MKZ.makeCode(seed, 'agent', device, '20261202');
+  const good = MKZ.makeCode(seed, 'agent', device, '20261202', '20270101');
   assert.throws(() => MKZ.verifyCode(pub, good, 'K7QZ2MWD4B'), /جهاز آخر/);
   assert.throws(() => MKZ.verifyCode(MKZ.publicFromSeed(crypto.randomBytes(32)), good, device), /التوقيع/);
   const compact = good.replace(/-/g, '');

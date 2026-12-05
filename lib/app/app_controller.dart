@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../core/activation.dart';
+import '../core/license.dart';
 import '../core/pin_service.dart';
 import '../core/privacy.dart';
 import '../core/secret_store.dart';
@@ -9,6 +10,7 @@ import '../data/account_repository.dart';
 import '../data/day_repository.dart';
 import '../data/distribution_repository.dart';
 import '../data/expense_repository.dart';
+import '../data/export_repository.dart';
 import '../data/history_repository.dart';
 import '../data/device_repository.dart';
 import '../data/models.dart';
@@ -19,7 +21,8 @@ import '../data/util.dart';
 import 'diagnostics.dart';
 
 /// مراحل التطبيق عند الفتح:
-/// موافقة على الخصوصية ← تفعيل ← بيانات المخبز والوكيل ← إنشاء PIN ← (قفل / مفتوح).
+/// موافقة على الخصوصية ← (تفعيل: فقط بعد انتهاء الفترة المجانية) ← بيانات المخبز
+/// والوكيل ← إنشاء PIN ← (قفل / مفتوح). الجهاز المنتهي ترخيصه يفتح للقراءة فقط.
 enum AppStage { needsConsent, needsActivation, needsSetup, needsPin, locked, unlocked }
 
 /// مفتاح كود الجهاز في [SecretStore].
@@ -27,12 +30,6 @@ const String deviceCodeKey = 'device_code';
 
 /// رسالة موحدة لأي رمز مرفوض، فلا نكشف السبب لمن يجرّب.
 const String invalidActivationMessage = 'الرمز غير صالح لهذا الجهاز';
-
-class _PendingActivation {
-  const _PendingActivation(this.codeHash);
-
-  final String codeHash;
-}
 
 /// حالة التطبيق: التفعيل والجهاز وقفل PIN. الشاشات تستدعيه ولا تلمس القاعدة.
 class AppController extends ChangeNotifier {
@@ -42,7 +39,8 @@ class AppController extends ChangeNotifier {
     required this.activationPublicKey,
     DateTime Function()? clock,
   })  : devices = DeviceRepository(db),
-        pin = PinService(secrets, clock: clock);
+        pin = PinService(secrets, clock: clock),
+        license = LicenseKeeper(secrets, clock: clock);
 
   /// يجهّز المتحكم ويقرأ حالة الجهاز المحفوظة.
   static Future<AppController> open({
@@ -69,13 +67,18 @@ class AppController extends ChangeNotifier {
   final DeviceRepository devices;
   final PinService pin;
 
+  /// الترخيص: مجاني حتى نهاية 2026 ثم اشتراك برمز بتاريخ انتهاء.
+  final LicenseKeeper license;
+
+  /// حالة الترخيص الحالية (تُحدَّث عند الفتح وبعد كل رمز وعند [refreshLicense]).
+  late LicenseState licenseState;
+
   late String deviceCode;
   DeviceInfo? device;
   String? bakeryName;
   bool _hasPin = false;
   bool _unlocked = false;
   DateTime? _consentAt;
-  _PendingActivation? _pending;
 
   Future<void> _load() async {
     var code = await runStage(
@@ -97,6 +100,8 @@ class AppController extends ChangeNotifier {
         () => secrets.read(privacyConsentKey),
       ),
     );
+    licenseState = await runStage('قراءة حالة الترخيص', license.current);
+    await _applyWriteGate();
     device = await runStage('قراءة بيانات الجهاز', devices.current);
     _hasPin = await runStage('قراءة حالة رمز PIN', pin.isSet);
     await runStage('قراءة اسم المخبز', _loadBakeryName);
@@ -134,7 +139,8 @@ class AppController extends ChangeNotifier {
       return AppStage.needsConsent;
     }
     if (device == null) {
-      return _pending == null ? AppStage.needsActivation : AppStage.needsSetup;
+      // في الفترة المجانية يبدأ المستخدم بلا رمز؛ بعدها يلزمه رمز اشتراك.
+      return licenseState.canWrite ? AppStage.needsSetup : AppStage.needsActivation;
     }
     if (!_hasPin) {
       return AppStage.needsPin;
@@ -157,11 +163,38 @@ class AppController extends ChangeNotifier {
       if (info.role != 'agent') {
         return 'هذا الرمز لتطبيق المالك، وهو غير متاح في هذه النسخة.';
       }
-      _pending = _PendingActivation(await activationCodeHash(code));
+      licenseState = await license.grant(info, await activationCodeHash(code));
+      await _applyWriteGate();
       notifyListeners();
       return null;
     } on ActivationException {
       return invalidActivationMessage;
+    } on LicenseException catch (e) {
+      return e.message;
+    }
+  }
+
+  /// الجهاز في وضع القراءة فقط: انتهى المجان أو الاشتراك.
+  bool get readOnly => licenseState.isExpired;
+
+  /// يعيد حساب الترخيص (عند الرجوع للتطبيق ومرور الوقت)، ويُبلّغ إن تغيّر.
+  Future<void> refreshLicense() async {
+    final next = await license.current();
+    if (next == licenseState) {
+      return;
+    }
+    licenseState = next;
+    await _applyWriteGate();
+    notifyListeners();
+  }
+
+  /// حماية إضافية: عند انتهاء الترخيص تُغلق الكتابة في القاعدة نفسها
+  /// (`PRAGMA query_only`)، فلا يكتب أي مسار بالخطأ. الواجهة لا تعرض إدخالاً أصلاً.
+  Future<void> _applyWriteGate() async {
+    try {
+      await db.execute('PRAGMA query_only = ${licenseState.canWrite ? 'OFF' : 'ON'}');
+    } on Object {
+      // أفضل جهد: الحماية الأساسية في الواجهة، وهذه طبقة ثانية.
     }
   }
 
@@ -175,8 +208,7 @@ class AppController extends ChangeNotifier {
     String? phone,
     DateTime? now,
   }) async {
-    final pending = _pending;
-    if (pending == null) {
+    if (!licenseState.canWrite) {
       throw StateError('لم يتم التحقق من رمز التفعيل بعد');
     }
     final bakery = bakeryName.trim();
@@ -187,14 +219,13 @@ class AppController extends ChangeNotifier {
     final time = now ?? DateTime.now();
     final phoneText = phone?.trim();
     device = await devices.activateAsAgent(
-      codeHash: pending.codeHash,
+      codeHash: await license.codeHash() ?? freePeriodCodeHash,
       bakeryName: bakery,
       agentName: agent,
       agentPhone: (phoneText == null || phoneText.isEmpty) ? null : phoneText,
       startedAt: formatDate(DateTime(time.year, time.month, 1)),
       now: time,
     );
-    _pending = null;
     await _loadBakeryName();
     notifyListeners();
   }
@@ -211,6 +242,7 @@ class AppController extends ChangeNotifier {
   Future<PinCheck> unlock(String value) async {
     final result = await pin.check(value);
     if (result.isOk) {
+      await refreshLicense();
       _unlocked = true;
       notifyListeners();
     }
@@ -267,6 +299,12 @@ class AppController extends ChangeNotifier {
       bakeryId: info.bakeryId!,
       deviceId: info.id,
     );
+  }
+
+  /// تجهيز نسخة البيانات للتصدير (للقراءة فقط، يعمل بعد انتهاء الاشتراك أيضاً).
+  ExportRepository get exporter {
+    final info = _activatedDevice();
+    return ExportRepository(db, bakeryId: info.bakeryId!);
   }
 
   HistoryRepository get history {

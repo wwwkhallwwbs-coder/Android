@@ -45,10 +45,18 @@ PreferredSizeWidget buildHistoryAppBar(
 ///
 /// [header] يوضع أول القائمة (مبدّل تبويبات الحساب). المتحكم يملكه من أنشأه.
 class HistoryPanel extends StatelessWidget {
-  const HistoryPanel({super.key, required this.controller, required this.header});
+  const HistoryPanel({
+    super.key,
+    required this.controller,
+    required this.header,
+    this.readOnly = false,
+  });
 
   final HistoryController controller;
   final Widget header;
+
+  /// بلا زر «طلب تعديل يوم مقفل» (انتهى الترخيص فلا كتابة في القاعدة).
+  final bool readOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -103,23 +111,25 @@ class HistoryPanel extends StatelessWidget {
             'الأيام المحفوظة مقفلة وللمراجعة فقط. لا يُفتح أي يوم للتعديل إلا بموافقة صاحب المخبز والوكيل معاً.',
       ),
       const SizedBox(height: 12),
-      _DaysTable(controller: controller, month: month),
+      _DaysTable(controller: controller, month: month, readOnly: readOnly),
       if (month != null && month.days > 0) ...[
         const SizedBox(height: 12),
         _MonthCard(month: month, label: arabicMonthLabel(controller.month)),
       ],
-      const SizedBox(height: 12),
-      OutlinedButton(
-        key: const ValueKey<String>('edit-request-open'),
-        style: OutlinedButton.styleFrom(
-          minimumSize: const Size.fromHeight(50),
-          foregroundColor: textPrimary,
-          side: const BorderSide(color: borderColor),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      if (!readOnly) ...[
+        const SizedBox(height: 12),
+        OutlinedButton(
+          key: const ValueKey<String>('edit-request-open'),
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size.fromHeight(50),
+            foregroundColor: textPrimary,
+            side: const BorderSide(color: borderColor),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+          onPressed: () => _openEditRequest(context, controller),
+          child: const Text('طلب تعديل يوم مقفل', style: TextStyle(fontSize: 16)),
         ),
-        onPressed: () => _openEditRequest(context, controller),
-        child: const Text('طلب تعديل يوم مقفل', style: TextStyle(fontSize: 16)),
-      ),
+      ],
       if (controller.requests.isNotEmpty) ...[
         const SizedBox(height: 12),
         _RequestsCard(requests: controller.requests),
@@ -219,10 +229,11 @@ class _NoticeBanner extends StatelessWidget {
 
 /// جدول الأيام المقفلة: اليوم، العيش، حساب البنكجي، وقفل. الضغط على اليوم يفتح تفاصيله.
 class _DaysTable extends StatelessWidget {
-  const _DaysTable({required this.controller, required this.month});
+  const _DaysTable({required this.controller, required this.month, required this.readOnly});
 
   final HistoryController controller;
   final MonthAccount? month;
+  final bool readOnly;
 
   static const TextStyle _head = TextStyle(
     fontSize: 13,
@@ -264,7 +275,8 @@ class _DaysTable extends StatelessWidget {
               ),
             )
           else ...[
-            for (final day in days) _DayRow(controller: controller, day: day),
+            for (final day in days)
+              _DayRow(controller: controller, day: day, readOnly: readOnly),
             const Divider(height: 1),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
@@ -312,16 +324,17 @@ class _DaysTable extends StatelessWidget {
 }
 
 class _DayRow extends StatelessWidget {
-  const _DayRow({required this.controller, required this.day});
+  const _DayRow({required this.controller, required this.day, required this.readOnly});
 
   final HistoryController controller;
   final ClosedDay day;
+  final bool readOnly;
 
   @override
   Widget build(BuildContext context) {
     return InkWell(
       key: ValueKey<String>('history-day-${day.date}'),
-      onTap: () => _showDay(context, controller, day),
+      onTap: () => _showDay(context, controller, day, readOnly: readOnly),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
         decoration: const BoxDecoration(
@@ -635,7 +648,12 @@ class _MonthCard extends StatelessWidget {
 }
 
 /// تفاصيل لقطة يوم مقفل (للقراءة فقط).
-Future<void> _showDay(BuildContext context, HistoryController controller, ClosedDay day) {
+Future<void> _showDay(
+  BuildContext context,
+  HistoryController controller,
+  ClosedDay day, {
+  required bool readOnly,
+}) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -643,10 +661,12 @@ Future<void> _showDay(BuildContext context, HistoryController controller, Closed
     backgroundColor: Colors.white,
     builder: (sheetContext) => _DaySheet(
       day: day,
-      onRequestEdit: () {
-        Navigator.of(sheetContext).pop();
-        _openEditRequest(context, controller, initialDayId: day.dayId);
-      },
+      onRequestEdit: readOnly
+          ? null
+          : () {
+              Navigator.of(sheetContext).pop();
+              _openEditRequest(context, controller, initialDayId: day.dayId);
+            },
     ),
   );
 }
@@ -655,7 +675,9 @@ class _DaySheet extends StatelessWidget {
   const _DaySheet({required this.day, required this.onRequestEdit});
 
   final ClosedDay day;
-  final VoidCallback onRequestEdit;
+
+  /// فارغ في وضع القراءة فقط فلا يظهر زر «طلب تعديل هذا اليوم».
+  final VoidCallback? onRequestEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -760,17 +782,19 @@ class _DaySheet extends StatelessWidget {
               valueKey: const ValueKey<String>('day-carry-out'),
               value: formatThousands(account.agentCarryOut),
             ),
-            const SizedBox(height: 12),
-            OutlinedButton(
-              key: const ValueKey<String>('day-sheet-request'),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size.fromHeight(48),
-                foregroundColor: textPrimary,
-                side: const BorderSide(color: borderColor),
+            if (onRequestEdit != null) ...[
+              const SizedBox(height: 12),
+              OutlinedButton(
+                key: const ValueKey<String>('day-sheet-request'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
+                  foregroundColor: textPrimary,
+                  side: const BorderSide(color: borderColor),
+                ),
+                onPressed: onRequestEdit,
+                child: const Text('طلب تعديل هذا اليوم'),
               ),
-              onPressed: onRequestEdit,
-              child: const Text('طلب تعديل هذا اليوم'),
-            ),
+            ],
           ],
         ),
       ),

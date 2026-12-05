@@ -13,6 +13,7 @@
 - الموافقة على الخصوصية وإخلاء المسؤولية عند أول تشغيل، و«التواصل مع المطور» من القائمة ⋮.
 - حساب البنكجي وحساب الوكيل، والتوريدات، وتنبيه فرق البنكجي.
 - أيام مقفلة للمراجعة فقط، ولا تُفتح إلا بموافقة الطرفين.
+- **مجاني حتى 2026-12-31** ثم اشتراك شهري برمز تفعيل. عند الانتهاء: قراءة فقط مع تصدير البيانات (JSON كامل + CSV) ومعلومات التواصل.
 
 المواصفة المعتمدة في [`docs/spec/`](docs/spec/)، والتصميم في [`docs/design/`](docs/design/).
 
@@ -32,6 +33,8 @@ lib/core/accounting.dart    المعادلات المحاسبية (المواص�
 lib/core/labels_ar.dart     نصوص وأرقام العرض بالعربية
 lib/core/sql_script.dart    مقسّم سكريبت SQL
 lib/core/activation.dart    التحقق من رمز التفعيل (Ed25519، بدون إنترنت)
+lib/core/license.dart       الترخيص: مجاني ← اشتراك ← قراءة فقط، وحارس الساعة
+lib/data/export_repository.dart  تصدير البيانات (docs/EXPORT_FORMAT.md)
 lib/core/pin_service.dart   رمز PIN (بصمة مملّحة + إيقاف مؤقت بعد 5 محاولات خاطئة)
 lib/data/                   فتح القاعدة والمستودعات (الجهاز، الإعدادات، الأيام والقطعيات)
 lib/app/                    حالة التطبيق (موافقة ← تفعيل ← بيانات ← PIN ← قفل) وجذر الشاشات
@@ -40,7 +43,7 @@ test/                       اختبارات Dart (أرقام المواصفة �
 tools/verify_schema.py      فحص المخطط على SQLite حقيقية
 tools/activation.py         إصدار رموز التفعيل (للمصمم فقط)
 tools/verify_activation.py  اختبارات رمز التفعيل
-tools/activation_generator.html  مولّد رموز التفعيل في المتصفح (للمصمم فقط)
+tools/activation_generator.html  مولّد رموز الاشتراك في المتصفح (للمصمم فقط)
 tools/verify_activation_web.js   اختبار المولّد مقابل بايثون (node)
 docs/                       المواصفة والتصميم والقرارات المعمارية
 .github/workflows/          البناء التلقائي لـ APK

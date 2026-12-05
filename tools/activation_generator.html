@@ -186,6 +186,21 @@ details summary { cursor: pointer; font-weight: 600; font-size: 0.95rem; min-hei
         <option value="owner">مالك (للتطبيق القادم، لا يقبله تطبيق الوكيل)</option>
       </select>
     </div>
+    <div>
+      <label for="until-in">مدة الاشتراك (تُحسب من تاريخ اليوم)</label>
+      <select id="until-in">
+        <option value="30" selected>30 يوماً (شهر)</option>
+        <option value="7">7 أيام (تجربة)</option>
+        <option value="60">60 يوماً</option>
+        <option value="90">90 يوماً</option>
+        <option value="365">سنة</option>
+        <option value="custom">تاريخ محدد…</option>
+      </select>
+    </div>
+    <div id="until-custom" hidden>
+      <label for="until-date">آخر يوم صالح (شامل)</label>
+      <input id="until-date" type="date" class="ltr">
+    </div>
     <div class="row"><button id="issue" type="button">أصدر الرمز</button></div>
     <div id="code-msg"></div>
     <div id="code-out" hidden>
@@ -514,10 +529,34 @@ const MKZ = (() => {
 
   const group = (text) => text.match(/.{1,5}/g).join('-');
 
-  function makeCode(seed, role, deviceText, issued) {
+  /* تاريخ حقيقي بصيغة YYYYMMDD (فبراير 30 مرفوض) → ميلي ثانية UTC */
+  function parseCompactDate(text, label) {
+    if (!/^\d{8}$/.test(text)) throw new Error(label + ' بصيغة YYYYMMDD');
+    const y = +text.slice(0, 4), m = +text.slice(4, 6), d = +text.slice(6, 8);
+    const date = new Date(Date.UTC(y, m - 1, d));
+    if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) {
+      throw new Error(label + ' ليس تاريخاً حقيقياً');
+    }
+    return date.getTime();
+  }
+
+  /* التاريخ بعد n يوماً (كما في --days في بايثون) */
+  function addDays(compact, n) {
+    const date = new Date(parseCompactDate(compact, 'التاريخ') + n * 86400000);
+    const p = (x, w) => String(x).padStart(w, '0');
+    return p(date.getUTCFullYear(), 4) + p(date.getUTCMonth() + 1, 2) + p(date.getUTCDate(), 2);
+  }
+
+  /* until اختياري (رمز قديم بلا انتهاء صالح حتى نهاية الفترة المجانية فقط) */
+  function makeCode(seed, role, deviceText, issued, until) {
     if (!ROLES.includes(role)) throw new Error('نوع الرمز غير معروف');
-    if (!/^\d{8}$/.test(issued)) throw new Error('تاريخ الإصدار بصيغة YYYYMMDD');
-    const payload = new TextEncoder().encode(VERSION + '|' + role + '|' + normalizeDevice(deviceText) + '|' + issued);
+    const issuedMs = parseCompactDate(issued, 'تاريخ الإصدار');
+    const fields = [VERSION, role, normalizeDevice(deviceText), issued];
+    if (until !== undefined && until !== null) {
+      if (parseCompactDate(until, 'تاريخ انتهاء الاشتراك') < issuedMs) throw new Error('تاريخ الانتهاء قبل تاريخ الإصدار');
+      fields.push(until);
+    }
+    const payload = new TextEncoder().encode(fields.join('|'));
     const body = concat(sign(seed, payload), payload);
     return VERSION + '-' + group(base32(body));
   }
@@ -533,16 +572,19 @@ const MKZ = (() => {
     const payload = body.slice(64);
     if (!verify(pub, payload, signature)) throw new Error('التوقيع غير صحيح');
     const parts = new TextDecoder().decode(payload).split('|');
-    if (parts.length !== 4) throw new Error('الحمولة تالفة');
+    if (parts.length !== 4 && parts.length !== 5) throw new Error('الحمولة تالفة');
     const [version, role, device, issued] = parts;
-    if (version !== VERSION || !ROLES.includes(role) || !/^\d{8}$/.test(issued)) throw new Error('الحمولة غير مدعومة');
+    const until = parts.length === 5 ? parts[4] : null;
+    if (version !== VERSION || !ROLES.includes(role)) throw new Error('الحمولة غير مدعومة');
+    const issuedMs = parseCompactDate(issued, 'تاريخ الإصدار');
+    if (until !== null && parseCompactDate(until, 'تاريخ الانتهاء') < issuedMs) throw new Error('تاريخ الانتهاء قبل تاريخ الإصدار');
     if (device !== expected) throw new Error('الرمز مخصص لجهاز آخر');
-    return { role, device, issued };
+    return { role, device, issued, until };
   }
 
   return {
     sha512, publicFromSeed, sign, verify, base32, base32decode, toB64, fromB64,
-    toPem, parsePrivate, newSeed, normalizeDevice, makeCode, verifyCode,
+    toPem, parsePrivate, newSeed, normalizeDevice, makeCode, verifyCode, addDays,
   };
 })();
 </script>
@@ -614,6 +656,10 @@ const MKZ = (() => {
     return '' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate());
   }
 
+  $('until-in').addEventListener('change', () => {
+    $('until-custom').hidden = $('until-in').value !== 'custom';
+  });
+
   $('issue').addEventListener('click', () => {
     $('code-out').hidden = true;
     const msg = $('code-msg');
@@ -624,11 +670,18 @@ const MKZ = (() => {
       const device = MKZ.normalizeDevice($('device-in').value);
       const role = $('role-in').value;
       const issued = today();
-      const code = MKZ.makeCode(seed, role, device, issued);
+      let until;
+      if ($('until-in').value === 'custom') {
+        until = $('until-date').value.replace(/-/g, '');
+        if (!until) throw new Error('اختر آخر يوم صالح للاشتراك');
+      } else {
+        until = MKZ.addDays(issued, Number($('until-in').value));
+      }
+      const code = MKZ.makeCode(seed, role, device, issued, until);
       /* فحص ذاتي بنفس خطوات التطبيق قبل عرض الرمز */
       const pub = MKZ.publicFromSeed(seed);
       const info = MKZ.verifyCode(pub, code, device);
-      if (info.device !== device || info.role !== role) throw new Error('فشل الفحص الذاتي للرمز');
+      if (info.device !== device || info.role !== role || info.until !== until) throw new Error('فشل الفحص الذاتي للرمز');
       if ($('remember').checked) writeSaved(keyText);
       $('code-box').textContent = code;
       $('pub-of').textContent = MKZ.toB64(pub);
@@ -643,6 +696,8 @@ const MKZ = (() => {
         part('الجهاز '), part(device.slice(0, 5) + '-' + device.slice(5), true),
         part(' · ' + (role === 'agent' ? 'وكيل' : 'مالك') + ' · تاريخ الإصدار '),
         part(issued.slice(0, 4) + '-' + issued.slice(4, 6) + '-' + issued.slice(6), true),
+        part(' · صالح حتى '),
+        part(until.slice(0, 4) + '-' + until.slice(4, 6) + '-' + until.slice(6), true),
       );
       $('code-out').hidden = false;
       say(msg, 'الرمز جاهز، وقد اجتاز الفحص الذاتي. أرسله للوكيل ليلصقه في شاشة التفعيل.', 'ok');

@@ -20,6 +20,7 @@ _spec.loader.exec_module(act)
 DEVICE = "K7QZ2MWD4A"
 OTHER_DEVICE = "K7QZ2MWD4B"
 ISSUED = "20261121"
+UNTIL = "20261221"
 
 
 def expect_error(fn, label: str) -> None:
@@ -34,9 +35,42 @@ def test_round_trip() -> None:
     key = Ed25519PrivateKey.generate()
     code = act.sign_code(key, "agent", DEVICE, ISSUED)
     info = act.verify_code(key.public_key(), code, DEVICE)
-    assert info == {"role": "agent", "device": DEVICE, "issued": ISSUED}, info
+    assert info == {"role": "agent", "device": DEVICE, "issued": ISSUED, "until": None}, info
     assert code.startswith("MKZ1-")
     assert len(code) < 200, len(code)  # يُلصق من واتساب، لا يُكتب باليد
+
+
+def test_round_trip_with_until() -> None:
+    key = Ed25519PrivateKey.generate()
+    code = act.sign_code(key, "agent", DEVICE, ISSUED, UNTIL)
+    info = act.verify_code(key.public_key(), code, DEVICE)
+    assert info == {"role": "agent", "device": DEVICE, "issued": ISSUED, "until": UNTIL}, info
+    assert len(code) < 230, len(code)
+    # الانتهاء في يوم الإصدار نفسه مقبول (اشتراك ليوم واحد)
+    same = act.sign_code(key, "agent", DEVICE, ISSUED, ISSUED)
+    assert act.verify_code(key.public_key(), same, DEVICE)["until"] == ISSUED
+
+
+def test_until_is_signed() -> None:
+    key = Ed25519PrivateKey.generate()
+    short = act.sign_code(key, "agent", DEVICE, ISSUED, UNTIL)
+    # تمديد التاريخ يدوياً يُبطل التوقيع: لا يمكن للمستخدم إطالة اشتراكه.
+    forged_payload = act.make_payload("agent", DEVICE, ISSUED, "20301231")
+    body = act.base64.b32decode(short.replace("-", "")[4:] + "=" * 3)
+    forged = body[: act.SIG_LEN] + forged_payload
+    encoded = act.base64.b32encode(forged).decode("ascii").rstrip("=")
+    expect_error(
+        lambda: act.verify_code(key.public_key(), "MKZ1-" + encoded, DEVICE),
+        "تاريخ انتهاء معدّل",
+    )
+
+
+def test_bad_until() -> None:
+    key = Ed25519PrivateKey.generate()
+    expect_error(lambda: act.sign_code(key, "agent", DEVICE, ISSUED, "20261101"), "انتهاء قبل الإصدار")
+    expect_error(lambda: act.sign_code(key, "agent", DEVICE, ISSUED, "2026-12-21"), "صيغة خاطئة")
+    expect_error(lambda: act.sign_code(key, "agent", DEVICE, ISSUED, "20260230"), "فبراير 30")
+    expect_error(lambda: act.sign_code(key, "agent", DEVICE, "20261399", UNTIL), "إصدار غير حقيقي")
 
 
 def test_bound_to_device() -> None:
@@ -103,7 +137,15 @@ def test_keygen_files() -> None:
         pub_again = act.public_from_b64(act.public_b64(pub))
         assert act.verify_code(pub_again, code, DEVICE)["device"] == DEVICE
         # CLI من البداية للنهاية
-        assert act.main(["--key", str(path), "sign", "--device", DEVICE]) == 0
+        assert act.main(["--key", str(path), "sign", "--device", DEVICE, "--days", "30"]) == 0
+        assert act.main(["--key", str(path), "sign", "--device", DEVICE, "--until", "20270131"]) == 0
+        # بلا مدة لا يُصدَر رمز (argparse يخرج بخطأ)
+        try:
+            act.main(["--key", str(path), "sign", "--device", DEVICE])
+        except SystemExit as exit_:
+            assert exit_.code != 0
+        else:
+            raise AssertionError("كان يجب أن يُرفض الإصدار بلا مدة")
         assert act.main(["--key", str(path), "pubkey"]) == 0
 
 

@@ -88,6 +88,31 @@ String arabicDateLabel(String isoDate) {
   return '${_weekdaysAr[weekday - 1]} $day ${_monthsAr[month - 1]} $year';
 }
 
+/// التاريخ الكامل بلا اسم اليوم: `2026-12-31` ← «31 ديسمبر 2026». نص غير صالح يرجع كما هو.
+String arabicFullDate(String isoDate) {
+  final match = _isoDateParts.firstMatch(isoDate);
+  if (match == null) {
+    return isoDate;
+  }
+  final month = int.parse(match.group(2)!);
+  final day = int.parse(match.group(3)!);
+  if (month < 1 || month > 12 || day < 1 || day > 31) {
+    return isoDate;
+  }
+  return '$day ${_monthsAr[month - 1]} ${int.parse(match.group(1)!)}';
+}
+
+/// الأيام المتبقية بعبارة تامة: «اليوم آخر يوم» «باقي يوم واحد» «باقي 5 أيام».
+String daysLeftLabel(int days) {
+  if (days <= 0) {
+    return 'اليوم آخر يوم';
+  }
+  if (days == 1) {
+    return 'باقي يوم واحد';
+  }
+  return 'باقي ${daysCountLabel(days)}';
+}
+
 /// الشهر بالعربية كما في التصميم: `2026-11` ← «نوفمبر 2026». نص غير صالح يرجع كما هو.
 String arabicMonthLabel(String month) {
   final match = RegExp(r'^(\d{4})-(\d{2})$').firstMatch(month);

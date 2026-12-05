@@ -16,6 +16,23 @@ final Uri developerEmailUri = Uri(
   query: 'subject=${Uri.encodeComponent('مخبزك: استفسار')}',
 );
 
+/// قناة المطوّر على تلجرام (تحديثات التطبيق وإعلاناته).
+const String developerTelegramDisplay = 't.me/makhbzak';
+
+/// رابط القناة المباشر.
+final Uri developerTelegramUri = Uri.parse('https://t.me/makhbzak');
+
+/// واتساب المطوّر برسالة جاهزة (مثلاً فيها كود الجهاز عند طلب الاشتراك).
+Uri developerWhatsAppMessageUri(String message) =>
+    Uri.https('wa.me', '/249993985323', <String, String>{'text': message});
+
+/// بريد المطوّر بعنوان ونص جاهزين.
+Uri developerEmailMessageUri({required String subject, required String body}) => Uri(
+      scheme: 'mailto',
+      path: developerEmail,
+      query: 'subject=${Uri.encodeComponent(subject)}&body=${Uri.encodeComponent(body)}',
+    );
+
 /// فتح رابط خارجي (واتساب أو البريد).
 ///
 /// واجهة مجردة ليستبدلها الاختبار ببديل لا يفتح تطبيقاً حقيقياً.

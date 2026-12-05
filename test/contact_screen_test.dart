@@ -56,14 +56,16 @@ void main() {
     expect(developerEmail, 'www.khallwwbs@gmail.com');
     expect(developerEmailUri.scheme, 'mailto');
     expect(developerEmailUri.toString(), startsWith('mailto:www.khallwwbs@gmail.com'));
+    expect(developerTelegramUri.toString(), 'https://t.me/makhbzak');
   });
 
-  testWidgets('تعرض رقم واتساب والبريد', (tester) async {
+  testWidgets('تعرض رقم واتساب والبريد وقناة تلجرام', (tester) async {
     await show(tester);
 
     expect(find.text('التواصل مع المطور'), findsOneWidget);
     expect(shown(tester, 'contact-whatsapp-value'), '+249993985323');
     expect(shown(tester, 'contact-email-value'), 'www.khallwwbs@gmail.com');
+    expect(shown(tester, 'contact-telegram-value'), 't.me/makhbzak');
     expect(find.byKey(const ValueKey<String>('contact-message')), findsNothing);
   });
 
@@ -86,6 +88,21 @@ void main() {
 
     expect(links.opened, [developerEmailUri]);
     expect(clipboard, isEmpty);
+  });
+
+  testWidgets('«فتح القناة» يفتح رابط تلجرام، وإن تعذّر ينسخه', (tester) async {
+    final links = await show(tester);
+    await tester.tap(find.byKey(const ValueKey<String>('contact-telegram')));
+    await tester.pump();
+    expect(links.opened, [developerTelegramUri]);
+    expect(clipboard, isEmpty);
+
+    final failing = await show(tester, succeeds: false);
+    await tester.tap(find.byKey(const ValueKey<String>('contact-telegram')));
+    await tester.pump();
+    expect(failing.opened, [developerTelegramUri]);
+    expect(clipboard, ['https://t.me/makhbzak']);
+    expect(find.textContaining('تعذر فتح تلجرام'), findsOneWidget);
   });
 
   testWidgets('تعذّر فتح واتساب: ينسخ الرقم ويشرح', (tester) async {

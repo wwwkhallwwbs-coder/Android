@@ -7,12 +7,14 @@
 الأوامر:
   keygen            إنشاء زوج المفاتيح (مرة واحدة فقط)، ويطبع المفتاح العام للتطبيق
   pubkey            طباعة المفتاح العام من المفتاح الخاص
-  sign              إصدار رمز لجهاز: --device كود-الجهاز --role agent
+  sign              إصدار رمز اشتراك لجهاز: --device كود-الجهاز (--until YYYYMMDD | --days N)
   verify            فحص رمز كما يفعل التطبيق: --code ... --device ... --pubkey ...
 
 صيغة الرمز (نفسها في Dart لاحقاً، انظر docs/ACTIVATION.md):
   MKZ1-<Base32(توقيع 64 بايت || نص الحمولة)>   مقسّمة إلى مجموعات من 5 أحرف
-  الحمولة: MKZ1|<role>|<كود الجهاز>|<تاريخ الإصدار YYYYMMDD>
+  الحمولة: MKZ1|<role>|<كود الجهاز>|<تاريخ الإصدار YYYYMMDD>|<آخر يوم صالح YYYYMMDD>
+  الحقل الأخير (الاشتراك) اختياري في التحقق: الرمز القديم بلا تاريخ انتهاء يُقبل في
+  التطبيق حتى نهاية الفترة المجانية فقط. الإصدار الجديد يضع التاريخ دائماً.
 
 المفتاح الخاص يُحفظ في tools/private/ (مستثنى من git). لا يُرفع ولا يُرسل لأحد.
 """
@@ -39,6 +41,7 @@ ROLES = ("agent", "owner")
 SIG_LEN = 64
 DEVICE_RE = re.compile(r"^[A-Z2-7]{10}$")  # 10 حرفاً من أبجدية Base32، 50 بت
 ISSUED_RE = re.compile(r"^\d{8}$")
+DATE_FORMAT = "%Y%m%d"
 DEFAULT_KEY = Path(__file__).resolve().parent / "private" / "activation_ed25519.pem"
 
 
@@ -57,22 +60,43 @@ def _group(text: str, size: int = 5) -> str:
     return "-".join(text[i : i + size] for i in range(0, len(text), size))
 
 
-def make_payload(role: str, device: str, issued: str) -> bytes:
+def parse_compact_date(text: str, label: str) -> datetime.date:
+    """تاريخ حقيقي بصيغة YYYYMMDD (فبراير 30 مثلاً مرفوض)."""
+    if not ISSUED_RE.match(text):
+        raise ActivationError(f"{label} بصيغة YYYYMMDD")
+    try:
+        return datetime.datetime.strptime(text, DATE_FORMAT).date()
+    except ValueError as exc:
+        raise ActivationError(f"{label} ليس تاريخاً حقيقياً") from exc
+
+
+def make_payload(role: str, device: str, issued: str, until: str | None = None) -> bytes:
     if role not in ROLES:
         raise ActivationError(f"الدور يجب أن يكون واحداً من {ROLES}")
-    if not ISSUED_RE.match(issued):
-        raise ActivationError("تاريخ الإصدار بصيغة YYYYMMDD")
-    return f"{VERSION}|{role}|{normalize_device(device)}|{issued}".encode("ascii")
+    issued_date = parse_compact_date(issued, "تاريخ الإصدار")
+    parts = [VERSION, role, normalize_device(device), issued]
+    if until is not None:
+        until_date = parse_compact_date(until, "تاريخ انتهاء الاشتراك")
+        if until_date < issued_date:
+            raise ActivationError("تاريخ الانتهاء قبل تاريخ الإصدار")
+        parts.append(until)
+    return "|".join(parts).encode("ascii")
 
 
-def sign_code(private_key: Ed25519PrivateKey, role: str, device: str, issued: str) -> str:
-    payload = make_payload(role, device, issued)
+def sign_code(
+    private_key: Ed25519PrivateKey,
+    role: str,
+    device: str,
+    issued: str,
+    until: str | None = None,
+) -> str:
+    payload = make_payload(role, device, issued, until)
     body = private_key.sign(payload) + payload
     encoded = base64.b32encode(body).decode("ascii").rstrip("=")
     return f"{VERSION}-{_group(encoded)}"
 
 
-def verify_code(public_key: Ed25519PublicKey, code: str, device: str) -> dict[str, str]:
+def verify_code(public_key: Ed25519PublicKey, code: str, device: str) -> dict[str, str | None]:
     """نفس خطوات التطبيق. يرجع الحقول عند النجاح، أو يرفع ActivationError."""
     expected_device = normalize_device(device)
     compact = re.sub(r"[\s\-]", "", code).upper()
@@ -92,14 +116,21 @@ def verify_code(public_key: Ed25519PublicKey, code: str, device: str) -> dict[st
     except InvalidSignature as exc:
         raise ActivationError("التوقيع غير صحيح") from exc
     try:
-        version, role, device_in_code, issued = payload.decode("ascii").split("|")
-    except (UnicodeDecodeError, ValueError) as exc:
+        parts = payload.decode("ascii").split("|")
+    except UnicodeDecodeError as exc:
         raise ActivationError("الحمولة تالفة") from exc
-    if version != VERSION or role not in ROLES or not ISSUED_RE.match(issued):
+    if len(parts) not in (4, 5):
+        raise ActivationError("الحمولة تالفة")
+    version, role, device_in_code, issued = parts[:4]
+    until = parts[4] if len(parts) == 5 else None
+    if version != VERSION or role not in ROLES:
         raise ActivationError("الحمولة غير مدعومة")
+    issued_date = parse_compact_date(issued, "تاريخ الإصدار")
+    if until is not None and parse_compact_date(until, "تاريخ الانتهاء") < issued_date:
+        raise ActivationError("تاريخ الانتهاء قبل تاريخ الإصدار")
     if device_in_code != expected_device:
         raise ActivationError("الرمز مخصص لجهاز آخر")
-    return {"role": role, "device": device_in_code, "issued": issued}
+    return {"role": role, "device": device_in_code, "issued": issued, "until": until}
 
 
 def load_private(path: Path) -> Ed25519PrivateKey:
@@ -149,7 +180,10 @@ def main(argv: list[str] | None = None) -> int:
     p_sign = sub.add_parser("sign")
     p_sign.add_argument("--device", required=True)
     p_sign.add_argument("--role", choices=ROLES, default="agent")
-    p_sign.add_argument("--issued", default=datetime.date.today().strftime("%Y%m%d"))
+    p_sign.add_argument("--issued", default=datetime.date.today().strftime(DATE_FORMAT))
+    window = p_sign.add_mutually_exclusive_group(required=True)
+    window.add_argument("--until", help="آخر يوم صالح YYYYMMDD (شامل)")
+    window.add_argument("--days", type=int, help="مدة الاشتراك بالأيام من تاريخ الإصدار")
     p_verify = sub.add_parser("verify")
     p_verify.add_argument("--code", required=True)
     p_verify.add_argument("--device", required=True)
@@ -165,7 +199,15 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "pubkey":
             print(public_b64(load_private(args.key).public_key()))
         elif args.cmd == "sign":
-            print(sign_code(load_private(args.key), args.role, args.device, args.issued))
+            until = args.until
+            if args.days is not None:
+                if args.days < 1:
+                    raise ActivationError("--days يجب أن يكون 1 أو أكثر")
+                start = parse_compact_date(args.issued, "تاريخ الإصدار")
+                until = (start + datetime.timedelta(days=args.days)).strftime(DATE_FORMAT)
+            code = sign_code(load_private(args.key), args.role, args.device, args.issued, until)
+            print(code)
+            print(f"الاشتراك حتى {until}", file=sys.stderr)
         else:
             info = verify_code(public_from_b64(args.pubkey), args.code, args.device)
             print("صالح:", info)

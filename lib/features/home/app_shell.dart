@@ -41,21 +41,29 @@ class AppShell extends StatefulWidget {
     required this.tabs,
     required this.bakeryName,
     required this.onSettings,
+    required this.onSubscription,
+    required this.onExport,
     required this.onContact,
     required this.onPrivacy,
     required this.onLock,
+    this.banner,
   });
 
   final List<ShellTab> tabs;
   final String bakeryName;
 
-  /// يفتح الإعدادات، ويُحدَّث القسم الحالي بعد الرجوع منها.
-  final Future<void> Function() onSettings;
+  /// يفتح الإعدادات، ويُحدَّث القسم الحالي بعد الرجوع منها. فارغ في وضع القراءة فقط.
+  final Future<void> Function()? onSettings;
 
-  /// يفتح «التواصل مع المطور» و«الخصوصية وإخلاء المسؤولية» (من القائمة ⋮).
+  /// عناصر القائمة ⋮: الاشتراك، تصدير البيانات، التواصل مع المطور، الخصوصية.
+  final VoidCallback onSubscription;
+  final VoidCallback onExport;
   final VoidCallback onContact;
   final VoidCallback onPrivacy;
   final VoidCallback onLock;
+
+  /// شريط فوق التنقل السفلي (حالة الترخيص)، أو null.
+  final Widget? banner;
 
   @override
   State<AppShell> createState() => AppShellState();
@@ -115,7 +123,7 @@ class AppShellState extends State<AppShell> {
   }
 
   Future<void> _openSettings() async {
-    await widget.onSettings();
+    await widget.onSettings!();
     final controller = _pages[_index]?.controller;
     if (mounted && controller != null) {
       await controller.refresh();
@@ -128,7 +136,9 @@ class AppShellState extends State<AppShell> {
     final selected = widget.tabs[_index];
     return ShellActions(
       bakeryName: widget.bakeryName,
-      onSettings: _openSettings,
+      onSettings: widget.onSettings == null ? null : _openSettings,
+      onSubscription: widget.onSubscription,
+      onExport: widget.onExport,
       onContact: widget.onContact,
       onPrivacy: widget.onPrivacy,
       onLock: widget.onLock,
@@ -156,28 +166,34 @@ class AppShellState extends State<AppShell> {
                 const SizedBox.shrink(),
           ],
         ),
-        bottomNavigationBar: DecoratedBox(
-          decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: selected.accent.main, width: 2)),
-          ),
-          child: NavigationBar(
-            selectedIndex: _index,
-            onDestinationSelected: _select,
-            backgroundColor: Colors.white,
-            surfaceTintColor: Colors.transparent,
-            elevation: 8,
-            height: 68,
-            indicatorColor: selected.accent.soft,
-            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-            destinations: [
-              for (final tab in widget.tabs)
-                NavigationDestination(
-                  icon: Icon(tab.icon, color: tab.accent.main.withAlpha(150)),
-                  selectedIcon: Icon(tab.selectedIcon, color: tab.accent.main),
-                  label: tab.label,
-                ),
-            ],
-          ),
+        bottomNavigationBar: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (widget.banner != null) widget.banner!,
+            DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: selected.accent.main, width: 2)),
+              ),
+              child: NavigationBar(
+                selectedIndex: _index,
+                onDestinationSelected: _select,
+                backgroundColor: Colors.white,
+                surfaceTintColor: Colors.transparent,
+                elevation: 8,
+                height: 68,
+                indicatorColor: selected.accent.soft,
+                labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+                destinations: [
+                  for (final tab in widget.tabs)
+                    NavigationDestination(
+                      icon: Icon(tab.icon, color: tab.accent.main.withAlpha(150)),
+                      selectedIcon: Icon(tab.selectedIcon, color: tab.accent.main),
+                      label: tab.label,
+                    ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

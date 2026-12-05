@@ -34,6 +34,8 @@ void main() {
   late _FakeDayController first;
   late _FakeDayController second;
   late int settingsCalls;
+  late int subscriptionCalls;
+  late int exportCalls;
   late int contactCalls;
   late int privacyCalls;
   late int lockCalls;
@@ -67,19 +69,30 @@ void main() {
     first = _FakeDayController('2026-11-24');
     second = _FakeDayController();
     settingsCalls = 0;
+    subscriptionCalls = 0;
+    exportCalls = 0;
     contactCalls = 0;
     privacyCalls = 0;
     lockCalls = 0;
   });
 
-  Future<void> show(WidgetTester tester) async {
+  Future<void> show(
+    WidgetTester tester, {
+    bool withSettings = true,
+    Widget? banner,
+  }) async {
     await tester.pumpWidget(
       MaterialApp(
         home: AppShell(
           bakeryName: 'مخبز التجربة',
-          onSettings: () async {
-            settingsCalls++;
-          },
+          onSettings: withSettings
+              ? () async {
+                  settingsCalls++;
+                }
+              : null,
+          onSubscription: () => subscriptionCalls++,
+          onExport: () => exportCalls++,
+          banner: banner,
           onContact: () => contactCalls++,
           onPrivacy: () => privacyCalls++,
           onLock: () => lockCalls++,
@@ -227,6 +240,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('مخبز التجربة'), findsOneWidget);
     expect(find.text('الإعدادات'), findsOneWidget);
+    expect(find.text('الاشتراك'), findsOneWidget);
+    expect(find.text('تصدير البيانات'), findsOneWidget);
     expect(find.text('التواصل مع المطور'), findsOneWidget);
     expect(find.text('الخصوصية وإخلاء المسؤولية'), findsOneWidget);
     expect(find.text('قفل التطبيق'), findsOneWidget);
@@ -242,6 +257,51 @@ void main() {
     await tester.tap(find.text('قفل التطبيق'));
     await tester.pumpAndSettle();
     expect(lockCalls, 1);
+  });
+
+  testWidgets('القائمة: الاشتراك يفتح شاشته', (tester) async {
+    await show(tester);
+
+    await tester.tap(find.byTooltip('القائمة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('الاشتراك'));
+    await tester.pumpAndSettle();
+
+    expect(subscriptionCalls, 1);
+    expect(exportCalls, 0);
+  });
+
+  testWidgets('القائمة: تصدير البيانات يفتح شاشته', (tester) async {
+    await show(tester);
+
+    await tester.tap(find.byTooltip('القائمة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('تصدير البيانات'));
+    await tester.pumpAndSettle();
+
+    expect(exportCalls, 1);
+    expect(subscriptionCalls, 0);
+  });
+
+  testWidgets('وضع القراءة فقط: بلا إعدادات في القائمة وتبقى البقية', (tester) async {
+    await show(tester, withSettings: false);
+
+    await tester.tap(find.byTooltip('القائمة'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('الإعدادات'), findsNothing);
+    expect(find.text('الاشتراك'), findsOneWidget);
+    expect(find.text('تصدير البيانات'), findsOneWidget);
+    expect(find.text('قفل التطبيق'), findsOneWidget);
+  });
+
+  testWidgets('الشريط العلوي للترخيص يظهر فوق التنقل ويختفي بلا شريط', (tester) async {
+    await show(tester);
+    expect(find.text('شريط الترخيص'), findsNothing);
+
+    await show(tester, banner: const Text('شريط الترخيص'));
+    expect(find.text('شريط الترخيص'), findsOneWidget);
+    expect(find.byType(NavigationBar), findsOneWidget);
   });
 
   testWidgets('بلا شريط لا تظهر القائمة (الشاشات وحدها في الاختبارات)', (tester) async {

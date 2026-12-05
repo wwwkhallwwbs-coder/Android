@@ -95,4 +95,28 @@ void main() {
       expect(yeastUsedNote(10, 1), 'المستخدم تلقائي: 10 عجنة × 1 باكو');
     });
   });
+
+  group('arabicFullDate', () {
+    test('يوم وشهر بالعربية وسنة', () {
+      expect(arabicFullDate('2026-12-31'), '31 ديسمبر 2026');
+      expect(arabicFullDate('2027-02-09'), '9 فبراير 2027');
+    });
+
+    test('نص غير صالح يرجع كما هو', () {
+      expect(arabicFullDate('غدا'), 'غدا');
+      expect(arabicFullDate('2026-13-01'), '2026-13-01');
+      expect(arabicFullDate('2026-12-00'), '2026-12-00');
+    });
+  });
+
+  group('daysLeftLabel', () {
+    test('اليوم ويوم واحد وعدة أيام', () {
+      expect(daysLeftLabel(0), 'اليوم آخر يوم');
+      expect(daysLeftLabel(-3), 'اليوم آخر يوم');
+      expect(daysLeftLabel(1), 'باقي يوم واحد');
+      expect(daysLeftLabel(2), 'باقي 2 يوم');
+      expect(daysLeftLabel(5), 'باقي 5 أيام');
+      expect(daysLeftLabel(27), 'باقي 27 يوم');
+    });
+  });
 }

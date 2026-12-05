@@ -4,7 +4,10 @@
 /// والاختبارات في الجهتين.
 ///
 /// الصيغة: `MKZ1-<Base32(توقيع 64 بايت || حمولة)>`
-/// الحمولة (ASCII): `MKZ1|<role>|<كود الجهاز>|<YYYYMMDD>`
+/// الحمولة (ASCII): `MKZ1|<role>|<كود الجهاز>|<تاريخ الإصدار YYYYMMDD>|<آخر يوم صالح YYYYMMDD>`
+///
+/// الحقل الأخير (الاشتراك) اختياري: الرمز القديم بلا تاريخ انتهاء يبقى صالح
+/// التوقيع، وتتعامل معه `lib/core/license.dart` على أنه صالح حتى نهاية الفترة المجانية.
 library;
 
 import 'dart:convert';
@@ -40,6 +43,7 @@ class ActivationInfo {
     required this.role,
     required this.device,
     required this.issued,
+    this.validUntil,
   });
 
   final String role;
@@ -47,6 +51,24 @@ class ActivationInfo {
 
   /// تاريخ الإصدار `YYYYMMDD`.
   final String issued;
+
+  /// آخر يوم صالح للاشتراك `YYYYMMDD` (شامل)، أو null للرمز القديم بلا انتهاء.
+  final String? validUntil;
+}
+
+/// تاريخ حقيقي بصيغة `YYYYMMDD` (30 فبراير مثلاً مرفوض).
+bool _isRealCompactDate(String compact) {
+  if (!_issuedPattern.hasMatch(compact)) {
+    return false;
+  }
+  final year = int.parse(compact.substring(0, 4));
+  final month = int.parse(compact.substring(4, 6));
+  final day = int.parse(compact.substring(6, 8));
+  if (year < 1) {
+    return false;
+  }
+  final date = DateTime.utc(year, month, day);
+  return date.year == year && date.month == month && date.day == day;
 }
 
 /// يوحّد كود الجهاز: بلا مسافات ولا شرطات، أحرف كبيرة، 10 أحرف من A-Z و2-7.
@@ -137,22 +159,32 @@ Future<ActivationInfo> verifyActivationCode({
     throw const ActivationException('الحمولة تالفة');
   }
   final parts = text.split('|');
-  if (parts.length != 4) {
+  if (parts.length != 4 && parts.length != 5) {
     throw const ActivationException('الحمولة تالفة');
   }
   final version = parts[0];
   final role = parts[1];
   final deviceInCode = parts[2];
   final issued = parts[3];
+  final validUntil = parts.length == 5 ? parts[4] : null;
   if (version != activationVersion ||
       !activationRoles.contains(role) ||
-      !_issuedPattern.hasMatch(issued)) {
+      !_isRealCompactDate(issued)) {
     throw const ActivationException('الحمولة غير مدعومة');
+  }
+  if (validUntil != null &&
+      (!_isRealCompactDate(validUntil) || validUntil.compareTo(issued) < 0)) {
+    throw const ActivationException('تاريخ الانتهاء غير صالح');
   }
   if (deviceInCode != expectedDevice) {
     throw const ActivationException('الرمز مخصص لجهاز آخر');
   }
-  return ActivationInfo(role: role, device: deviceInCode, issued: issued);
+  return ActivationInfo(
+    role: role,
+    device: deviceInCode,
+    issued: issued,
+    validUntil: validUntil,
+  );
 }
 
 /// بصمة SHA-256 للرمز بعد توحيده (تُخزَّن في device.activation_code_hash،
