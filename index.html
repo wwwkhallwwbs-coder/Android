@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مخبزك: حسابات المخبز على هاتفك</title>
+<meta name="description" content="مخبزك تطبيق أندرويد لحسابات المخبز اليومية والمخزون. يعمل بلا إنترنت وبياناتك تبقى على هاتفك.">
+<meta name="theme-color" content="#0E6B58">
+<link rel="icon" href="icon.png">
+<style>
+:root{
+  --green:#0E6B58; --green-soft:#E3F1ED; --bg:#FBF7EF; --card:#FFFFFF;
+  --text:#1B2421; --muted:#5B6761; --line:#D9DEDB; --warn-bg:#FFF6E0; --warn:#7A5600;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --green:#3FB89C; --green-soft:#16342D; --bg:#0F1613; --card:#17211D;
+    --text:#EAF1EE; --muted:#A3B1AB; --line:#2B3A34; --warn-bg:#2B2410; --warn:#E9C46A; }
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Naskh Arabic","Noto Sans Arabic",Tahoma,sans-serif;
+  line-height:1.8;font-size:17px}
+.wrap{max-width:640px;margin:0 auto;padding:0 16px 40px}
+header{text-align:center;padding:36px 0 8px}
+header img{width:92px;height:92px;border-radius:22px;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+h1{margin:14px 0 4px;font-size:32px;line-height:1.3}
+.tag{margin:0;color:var(--muted)}
+.dl{display:block;margin:24px 0 8px;padding:16px 18px;background:#0E6B58;color:#fff;text-align:center;
+  font-size:20px;font-weight:700;border-radius:14px;text-decoration:none}
+.dl:focus-visible,a:focus-visible,summary:focus-visible,button:focus-visible{outline:3px solid #E0A526;outline-offset:3px}
+.dl small{display:block;font-weight:400;font-size:14px;opacity:.9}
+#ver{margin:0 0 4px;text-align:center;color:var(--muted);font-size:14px;min-height:1.6em}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-top:16px}
+h2{margin:0 0 8px;font-size:20px;color:var(--green)}
+ul,ol{margin:0;padding-inline-start:22px}
+li{margin:4px 0}
+.note{background:var(--warn-bg);color:var(--warn);border-radius:10px;padding:10px 12px;font-size:15px;margin-top:10px}
+code,.mono{font-family:ui-monospace,Menlo,Consolas,monospace;direction:ltr;unicode-bidi:isolate;word-break:break-all;font-size:13px}
+.hash{display:block;background:var(--green-soft);border-radius:8px;padding:8px 10px;margin-top:6px}
+details{margin-top:8px}
+summary{cursor:pointer;color:var(--green);font-weight:600}
+.contact a{display:inline-block;margin:4px 0 4px 10px;color:var(--green);font-weight:600}
+footer{text-align:center;color:var(--muted);font-size:14px;margin-top:28px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img src="icon.png" width="92" height="92" alt="أيقونة مخبزك">
+    <h1>مخبزك</h1>
+    <p class="tag">حسابات المخبز اليومية والمخزون، على هاتفك وبلا إنترنت</p>
+  </header>
+
+  <a class="dl" id="dl" href="https://github.com/wwwkhallwwbs-coder/Android/releases/latest/download/makhbazak.apk" download>
+    تحميل التطبيق
+    <small>ملف APK لهواتف أندرويد</small>
+  </a>
+  <p id="ver"></p>
+
+  <section>
+    <h2>ماذا يفعل؟</h2>
+    <ul>
+      <li>إنتاج اليوم بالقطعيات (عيش كل جوال) ومقارنته بالمتوقع.</li>
+      <li>الشباك والتوزيع: إيراد الشباك وحساب كل موزع (المستحق والمسدد والمتبقي).</li>
+      <li>المصروفات الثابتة والمتحركة، وأجور العمال، ومصروفات الوكيل.</li>
+      <li>المخزون: الدقيق والخميرة والغاز.</li>
+      <li>حساب البنكجي وحساب الوكيل والتوريدات، وتنبيه فرق البنكجي.</li>
+      <li>أيام مقفلة للمراجعة فقط، فلا يُعبث بحساب الشهر.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>كيف أثبّته؟</h2>
+    <ol>
+      <li>اضغط «تحميل التطبيق». إن حذّرك المتصفح من نوع الملف فاختر «تنزيل على أي حال».</li>
+      <li>افتح الملف من إشعار التنزيل أو من مجلد «التنزيلات».</li>
+      <li>إن طلب الهاتف «السماح بالتثبيت من هذا المصدر» فعّله مرة واحدة ثم ارجع واضغط «تثبيت».</li>
+      <li>إن ظهرت رسالة من Play Protect فاختر «مزيد من التفاصيل» ثم «التثبيت على أي حال».</li>
+      <li>افتح «مخبزك» ووافق على الخصوصية وأدخل اسم المخبز.</li>
+    </ol>
+    <div class="note">أسماء الأزرار تختلف قليلاً بين الهواتف. إن تعثّرت فراسلنا ونرشدك خطوة بخطوة.</div>
+    <div class="note">إن كان عندك نسخة سابقة من هذه الصفحة أو من قناة تلجرام فثبّت الجديدة فوقها مباشرة بلا حذف، فبياناتك تبقى. لا تحذف التطبيق قبل «تصدير البيانات».</div>
+  </section>
+
+  <section>
+    <h2>لماذا تثق به؟</h2>
+    <ul>
+      <li>بياناتك تبقى على هاتفك. لا يرسل التطبيق منها شيئاً لنا ولا لغيرنا.</li>
+      <li>لا يطلب موقعك ولا جهات اتصالك ولا رسائلك ولا الكاميرا.</li>
+      <li>لا إعلانات ولا أدوات تتبّع.</li>
+      <li>إذن الإنترنت لفحص وجود نسخة جديدة فقط، ويمكنك إيقافه من القائمة ⋮ ← التحديثات.</li>
+      <li>كل نسخة موقّعة بالمفتاح نفسه، فلا يقبل الهاتف تحديثاً من غير ناشرها.</li>
+      <li>نص الخصوصية كاملاً داخل التطبيق، وتُطلب موافقتك عليه عند أول تشغيل.</li>
+    </ul>
+    <details>
+      <summary>للمتقدمين: تحقق من الملف</summary>
+      <p>بصمة SHA-256 لملف النسخة الحالية (قارنها بما يعرضه هاتفك أو أداة التحقق):</p>
+      <span class="hash mono" id="sha">تظهر هنا بعد تحميل الصفحة…</span>
+      <p style="margin-top:12px">بصمة شهادة التوقيع (ثابتة في كل النسخ):</p>
+      <span class="hash mono">2cf240552acbfd7829ae7fdd7953a6f1eecfd753eef6a208c61dafcf45ec3031</span>
+    </details>
+  </section>
+
+  <section>
+    <h2>الاشتراك</h2>
+    <p style="margin:0">مجاني حتى <strong>31 ديسمبر 2026</strong>، ثم اشتراك شهري يُفعَّل برمز تفعيل. وإن انتهى اشتراكك يبقى التطبيق للقراءة وتصدير البيانات، فلا تضيع بياناتك أبداً. للاشتراك راسلنا من الروابط التالية.</p>
+  </section>
+
+  <section class="contact">
+    <h2>تواصل معنا</h2>
+    <a href="https://t.me/makhbzak" rel="noopener">قناة تلجرام</a>
+    <a href="https://wa.me/249993985323" rel="noopener">واتساب</a>
+    <a href="mailto:www.khallwwbs@gmail.com">البريد</a>
+  </section>
+
+  <footer><div dir="ltr">from Abdo Shams</div><div>© 2026 جميع الحقوق محفوظة</div></footer>
+</div>
+
+<script>
+(function () {
+  var ver = document.getElementById('ver');
+  var sha = document.getElementById('sha');
+  try {
+    fetch('https://api.github.com/repos/wwwkhallwwbs-coder/Android/releases/latest', {
+      headers: { 'Accept': 'application/vnd.github+json' }
+    }).then(function (r) { return r.ok ? r.json() : Promise.reject(); })
+      .then(function (rel) {
+        var m = /v([\d.]+)-b(\d+)/.exec(rel.tag_name || '');
+        var d = rel.published_at ? new Date(rel.published_at).toLocaleDateString('ar-EG') : '';
+        if (m) { ver.textContent = 'النسخة ' + m[1] + ' (رقم البناء ' + m[2] + ')' + (d ? ' · ' + d : ''); }
+        var h = /\b[0-9a-f]{64}\b/.exec(rel.body || '');
+        if (h) { sha.textContent = h[0]; }
+      })
+      .catch(function () { sha.textContent = 'تجدها في صفحة الإصدار على GitHub.'; });
+  } catch (e) { sha.textContent = 'تجدها في صفحة الإصدار على GitHub.'; }
+})();
+</script>
+</body>
+</html>
