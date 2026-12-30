@@ -1,6 +1,6 @@
 {
   "equipment": [
-    {"category": "المولدات", "name": "شاي لبن تجربه", "city":  "عطبرة", "url": "tel:0993985323","image": "babor1.jpg"}
+    {"category": "المولدات", "name": "شاي لبن تجربه", "city":  "عطبرة", "url": "tel:0993985323"}
   ],
   "technicians": [
     {"category": "الأفران", "name": "اسم الصنايعي", "city": "المدينة", "url": "tel:09XXXXXXXX"}
