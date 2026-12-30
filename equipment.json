@@ -1,19 +1,7 @@
 {
-  "equipment": [
-    {
-      "category": "المولدات",
-      "name": "شاي لبن تجربه",
-      "city": "عطبرة",
-      "url": "tel:0993985323",
-      "image": "images/babor1.jpg"
-    }
-  ],
+  "equipment": [],
   "technicians": [
-    {
-      "category": "الأفران",
-      "name": "اسم الصنايعي",
-      "city": "المدينة",
-      "url": "tel:09XXXXXXXX"
-    }
+    {"category": "الطاولات وبدائلها", "name": "ناصر ود ابكر", "city": "الخرطوم بحري", "url": "tel:0992574751"},
+    {"category": "القبوات", "name": "احمد رحمه", "city": "ابوحمد الطواحين", "url": "tel:0127366009"}
   ]
 }
